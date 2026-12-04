@@ -28,7 +28,7 @@ pip install -r requirements.txt
 ## Run
 
 ```
-python gobrr.py        # 1.5x speed (default)
+python gobrr.py        # 1.25x speed (default)
 python gobrr.py 2      # start at 2x
 ```
 
@@ -54,10 +54,10 @@ Applied to the gems the gates hand out, in memory, for every future pickup:
 
 | Gem | Stock | Multiplier | Result |
 |---|---|---|---|
-| damage (`gem_damage`) | 1 | 1x | 1 |
+| damage (`gem_damage`) | 1 | 1.5x | 1.5 |
 | rate of fire (`gem_reload`) | 5% | 1.5x | 7.5% |
-| armor (`gem_armor`) | 10 | 2x | 20 |
-| regen (`gem_regen`) | 6 | 2x | 12 |
+| armor (`gem_armor`) | 10 | 3x | 30 |
+| regen (`gem_regen`) | 6 | 4x | 24 |
 | holy cooldown (`gem_holy`) | 3 | 2x | 6 |
 
 Run it before starting a run. Gems you already hold update on your next pickup.

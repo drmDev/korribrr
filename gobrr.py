@@ -1,14 +1,13 @@
 """KORRIDOR gobrr: speed control + gate gem multipliers. Writes game memory. Dev/fun tool.
 
 Usage:
-    python gobrr.py          # 1.5x
-    python gobrr.py 2        # 2x
+    python gobrr.py          # default speed
+    python gobrr.py 2        # explicit speed
 
-+ / =  (also Shift+= and numpad +)  increase speed by 0.5x
--      (and numpad -)              decrease speed by 0.5x
-Ctrl+C restores 1x and the stock gem values.
++ / =  (also Shift+= and numpad +)  increase speed
+-      (and numpad -)              decrease speed
+Ctrl+C restores normal speed and the stock gem values.
 
-Gems: damage 1x, fire rate 1.5x, armor 2x, regen 2x, holy cooldown 2x.
 Speed changes are printed and appended to logs/gobrr.txt.
 
 Derived from linygany1/korridor-helper (see README.md and NOTICE).
@@ -47,6 +46,8 @@ STOCK = {
     'gem_holy': ('holyCooldown', 3.0),
 }
 GEM_MULT = {'gem_damage': 1.5, 'gem_reload': 1.5, 'gem_armor': 3.0, 'gem_regen': 4.0, 'gem_holy': 2.0}
+GEM_LABEL = {'gem_damage': 'damage', 'gem_reload': 'fire rate', 'gem_armor': 'armor',
+             'gem_regen': 'regen', 'gem_holy': 'holy cooldown'}
 LOG = os.path.join(HERE, 'logs', 'gobrr.txt')
 
 
@@ -166,7 +167,7 @@ def main(argv):
         return 2
 
     print('KORRIDOR gobrr: speed x%g (+/- to adjust, Ctrl+C quits)' % speed)
-    print('gems: damage x1, fire rate x1.5, armor x2, regen x2, holy cooldown x2')
+    print('gems: ' + ', '.join('%s x%g' % (GEM_LABEL[i], GEM_MULT[i]) for i in GEM_MULT))
     print('waiting for KORRIDOR...')
     log('start speed x%g' % speed)
 
