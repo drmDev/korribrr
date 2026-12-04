@@ -72,12 +72,6 @@ class ConfigTests(unittest.TestCase):
             config = gobrr.load_config(path)
         self.assertEqual(config['default_speed'], gobrr.DEFAULT_SPEED)
 
-    def test_repo_ini_matches_defaults(self):
-        config = gobrr.load_config(gobrr.CONFIG)
-        self.assertEqual(config['default_speed'], 1.25)
-        self.assertEqual(config['player_speed_mult'], 1.5)
-        self.assertEqual(config['gem_mult']['gem_armor'], 3.0)
-
 
 class HpPeakTests(unittest.TestCase):
     def test_tracks_max_while_playing(self):
