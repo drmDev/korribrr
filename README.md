@@ -21,6 +21,12 @@ or with the upstream author.
 
 ## Install
 
+On Windows, double-click `gobrr.bat`. It finds Python 3, installs the requirements if
+needed, and starts with the default speed. If Python 3 is not installed it says so and
+stops.
+
+To run it yourself:
+
 ```
 pip install -r requirements.txt
 ```
@@ -28,13 +34,14 @@ pip install -r requirements.txt
 ## Run
 
 ```
+gobrr.bat              # double-click, or run for the default speed
 python gobrr.py        # 1.25x speed (default)
 python gobrr.py 2      # start at 2x
 ```
 
-Keep the window open. Start the game first or after; the script waits for it. On the first
-run it builds `cache\klass_slots.json` from the game files (a few seconds). It rebuilds when
-`GameAssembly.dll` changes size (game update).
+Keep the window open. Start the game first or after; the script waits for it. No manual
+data extraction is needed: on the first run it builds `cache\klass_slots.json` from the game
+files (a few seconds) and rebuilds it when `GameAssembly.dll` changes size (game update).
 
 ## Keys
 
@@ -73,14 +80,14 @@ The target is always multiplier x stock, so restarting the script never compound
 
 ## Troubleshooting
 
-* **"KORRIDOR folder not found"**: start the game, or make sure it is installed in a Steam library.
+* **"game data not ready: KORRIDOR folder not found"**: install KORRIDOR via Steam or start it once; the cache is built automatically.
 * **"timeScale unavailable: icall not resolved"**: pause and unpause the game once.
 * **Antivirus flags the script**: it reads and writes another program's memory. Use it only if you accept that.
 
 ## Tests
 
 The pure logic and the mockable memory paths are covered by `unittest` tests (no game
-process needed):
+process needed). Double-click `tests\run_tests.bat`, or run:
 
 ```
 python -m unittest discover -s tests -v
@@ -88,8 +95,10 @@ python -m unittest discover -s tests -v
 
 ## Files
 
+* `gobrr.bat`: double-click launcher (finds Python 3, installs requirements, runs the script).
 * `gobrr.py`: the script.
 * `korribrr/`: support package (`gamepath`, `il2cpp`, `timescale`, `memory`, `live`, `cache`).
+* `tests/`: `unittest` suite and `run_tests.bat`.
 * `cache/`: generated, ignored by git.
 * `logs/`: generated, ignored by git.
 * `NOTICE`: upstream license status and attribution.

@@ -40,6 +40,7 @@ POLL = 0.05
 KEY_POLL = 0.01
 GATE_POLL = 1.0
 FIND_RETRY = 1.0
+CACHE_RETRY = 5.0
 VK_PLUS = (0xBB, 0x6B)     # OEM = (also Shift+= for +) and numpad +
 VK_MINUS = (0xBD, 0x6D)    # OEM - and numpad -
 ACTIVE_STATES = ('play', 'boss')
@@ -274,15 +275,28 @@ def main(argv):
     last_error = None
     next_find_time = 0.0
     next_gems_time = 0.0
+    next_cache_time = 0.0
+    cache_error = None
     shown = {}
     hp_peak = 0.0
     prev_condition = False
     try:
         while True:
             speed = control.get()
-            try:
+            if slots is None:
+                if time.time() >= next_cache_time:
+                    try:
+                        slots = C.ensure()
+                        print('game data ready')
+                    except Exception as error:
+                        if str(error) != cache_error:
+                            print('game data not ready: %s' % error)
+                            cache_error = str(error)
+                        next_cache_time = time.time() + CACHE_RETRY
                 if slots is None:
-                    slots = C.ensure()
+                    time.sleep(POLL)
+                    continue
+            try:
                 if live is None:
                     live = Live(slots)
                 state = live.read()

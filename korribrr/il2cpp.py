@@ -127,7 +127,7 @@ def build_index(image='Assembly-CSharp.dll', extra=('UnityEngine.CoreModule.dll'
     """Return (meta, code, idx) where idx[class][method] = (native_va, param_names)."""
     game_dir = game_dir or find_game()
     if not game_dir:
-        raise RuntimeError('KORRIDOR folder not found (start the game first)')
+        raise RuntimeError('KORRIDOR folder not found (install it via Steam or start the game once)')
     metadata = Meta(os.path.join(game_dir, r'KORRIDOR_Data\il2cpp_data\Metadata\global-metadata.dat'))
     code = Code(os.path.join(game_dir, 'GameAssembly.dll'))
     index = {}

@@ -21,7 +21,10 @@ def build(game_dir=None):
     """Scan Assembly-CSharp method code for global class slots and collect the field table."""
     game_dir = game_dir or gamepath.find()
     if not game_dir:
-        raise RuntimeError('KORRIDOR folder not found (start the game first)')
+        raise RuntimeError('KORRIDOR folder not found (install it via Steam or start the game once)')
+    metadata_path = os.path.join(game_dir, r'KORRIDOR_Data\il2cpp_data\Metadata\global-metadata.dat')
+    if not os.path.isfile(metadata_path):
+        raise RuntimeError('KORRIDOR game data is missing: %s' % metadata_path)
     metadata, code, index = il2cpp.build_index(game_dir=game_dir, extra=())
     slots = set()
     for methods in index.values():

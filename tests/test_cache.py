@@ -8,6 +8,13 @@ from korribrr import cache
 
 
 class CacheTests(unittest.TestCase):
+    def test_build_missing_metadata(self):
+        with tempfile.TemporaryDirectory() as folder:
+            open(os.path.join(folder, 'GameAssembly.dll'), 'w').close()
+            os.mkdir(os.path.join(folder, 'KORRIDOR_Data'))
+            with self.assertRaises(RuntimeError):
+                cache.build(game_dir=folder)
+
     def test_load_missing_returns_none(self):
         with tempfile.TemporaryDirectory() as folder:
             with mock.patch.object(cache, 'CACHE', os.path.join(folder, 'missing.json')), \
