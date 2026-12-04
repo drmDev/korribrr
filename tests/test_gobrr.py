@@ -115,19 +115,19 @@ class StageScalingTests(unittest.TestCase):
         self.assertEqual(gobrr._stage_number({'stage': None}), 1)
 
     def test_stage_log_format(self):
-        multipliers = {'gem_damage': 1.5, 'gem_reload': 1.5, 'gem_armor': 5.0, 'gem_regen': 5.0, 'gem_holy': 2.0}
+        multipliers = {'gem_damage': 1.5, 'gem_rate_of_fire': 1.5, 'gem_armor': 5.0, 'gem_regen': 5.0, 'gem_holy': 2.0}
         self.assertEqual(gobrr._format_stage_log(3, multipliers),
-                         'Stage 3 | Damage: 1.50x | Reload: 1.50x | Armor: 5.00x | Regen: 5.00x | Holy: 2.00x')
+                         'Stage 3 | Damage: 1.50x | Rate of Fire: 1.50x | Armor: 5.00x | Regen: 5.00x | Holy: 2.00x')
 
     def test_overlay_state(self):
-        multipliers = {'gem_damage': 1.5, 'gem_reload': 1.5, 'gem_armor': 5.0, 'gem_regen': 5.0, 'gem_holy': 2.0}
+        multipliers = {'gem_damage': 1.5, 'gem_rate_of_fire': 1.5, 'gem_armor': 5.0, 'gem_regen': 5.0, 'gem_holy': 2.0}
         state = gobrr._overlay_state(True, 1.25, True, 1.5, 3, multipliers)
         self.assertTrue(state.active)
         self.assertEqual(state.speed, 1.25)
         self.assertTrue(state.auto_slow)
         self.assertEqual(state.movement, 1.5)
         self.assertEqual(state.stage, 3)
-        self.assertEqual(state.gems, (('gem_damage', 1.5), ('gem_reload', 1.5), ('gem_armor', 5.0),
+        self.assertEqual(state.gems, (('gem_damage', 1.5), ('gem_rate_of_fire', 1.5), ('gem_armor', 5.0),
                                       ('gem_regen', 5.0), ('gem_holy', 2.0)))
 
 

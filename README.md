@@ -98,7 +98,7 @@ always multiplier x stock, so values never compound, and a new run starts again 
 | Gem | Stock |
 |---|---|
 | damage (`gem_damage`) | 1 |
-| rate of fire (`gem_reload`) | 5% |
+| rate of fire (`gem_rate_of_fire`) | 5% |
 | armor (`gem_armor`) | 10 |
 | regen (`gem_regen`) | 6 |
 | holy cooldown (`gem_holy`) | 3 |

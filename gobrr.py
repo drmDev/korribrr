@@ -69,15 +69,15 @@ PLAYER_SPEED_TARGET = BASE_SPEED_STOCK * PLAYER_SPEED_MULT
 # Fixed here instead of read from a catalog, so the port needs no game data extraction.
 STOCK = {
     'gem_damage': ('baseDamage', 1.0),
-    'gem_reload': ('fireRate', 5.0),
+    'gem_rate_of_fire': ('fireRate', 5.0),
     'gem_armor': ('armor', 10.0),
     'gem_regen': ('regen', 6.0),
     'gem_holy': ('holyCooldown', 3.0),
 }
-GEM_MULT = {'gem_damage': 1.5, 'gem_reload': 1.5, 'gem_armor': 3.0, 'gem_regen': 4.0, 'gem_holy': 2.0}
-GEM_LABEL = {'gem_damage': 'damage', 'gem_reload': 'fire rate', 'gem_armor': 'armor',
+GEM_MULT = {'gem_damage': 1.5, 'gem_rate_of_fire': 1.5, 'gem_armor': 3.0, 'gem_regen': 4.0, 'gem_holy': 2.0}
+GEM_LABEL = {'gem_damage': 'damage', 'gem_rate_of_fire': 'rate of fire', 'gem_armor': 'armor',
              'gem_regen': 'regen', 'gem_holy': 'holy cooldown'}
-GEM_LOG_LABEL = {'gem_damage': 'Damage', 'gem_reload': 'Reload', 'gem_armor': 'Armor',
+GEM_LOG_LABEL = {'gem_damage': 'Damage', 'gem_rate_of_fire': 'Rate of Fire', 'gem_armor': 'Armor',
                  'gem_regen': 'Regen', 'gem_holy': 'Holy'}
 LOG = os.path.join(HERE, 'logs', 'gobrr.txt')
 

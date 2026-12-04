@@ -49,10 +49,10 @@ FONT_SIZES = dict(title=14, speed=42, label=11, hint=11, body=14, heading=12, ge
 FONT_MIN = dict(title=9, speed=24, label=7, hint=7, body=9, heading=8, gem=9)
 VK_V = 0x56
 
-GEM_ORDER = ('gem_damage', 'gem_reload', 'gem_armor', 'gem_regen', 'gem_holy')
-GEM_LABELS = {'gem_damage': 'Damage', 'gem_reload': 'Reload', 'gem_armor': 'Armor',
+GEM_ORDER = ('gem_damage', 'gem_rate_of_fire', 'gem_armor', 'gem_regen', 'gem_holy')
+GEM_LABELS = {'gem_damage': 'Damage', 'gem_rate_of_fire': 'Rate of Fire', 'gem_armor': 'Armor',
               'gem_regen': 'Regen', 'gem_holy': 'Holy'}
-GEM_COLORS = {'gem_damage': '#d84a2a', 'gem_reload': '#e06a30', 'gem_armor': '#6a8aa8',
+GEM_COLORS = {'gem_damage': '#d84a2a', 'gem_rate_of_fire': '#e06a30', 'gem_armor': '#6a8aa8',
               'gem_regen': '#6a9a5a', 'gem_holy': '#d8c070'}
 
 
@@ -449,7 +449,7 @@ class Overlay:
 def _self_test():
     import time
     sample = OverlayState(active=True, speed=1.25, auto_slow=True, movement=1.5, stage=3,
-                          gems=(('gem_damage', 1.5), ('gem_reload', 1.5), ('gem_armor', 5.0),
+                          gems=(('gem_damage', 1.5), ('gem_rate_of_fire', 1.5), ('gem_armor', 5.0),
                                 ('gem_regen', 5.0), ('gem_holy', 2.0)))
     overlay = Overlay(require_game=False, require_focus=False)
     overlay.start()
