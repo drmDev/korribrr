@@ -527,7 +527,7 @@ class Overlay:
             if panel_h > int(client_h * 0.70):
                 panel_h = int(client_h * 0.70)
                 panel_w = int(panel_h * frame_w / frame_h)
-            panel_h = int(panel_h * 0.80)
+            panel_h = int(panel_h * 0.68)
             inner_x = int(panel_w * 0.17)
             inner_top = int(panel_h * 0.22)
             inner_bottom = int(panel_h * 0.12)
