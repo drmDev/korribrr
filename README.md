@@ -44,9 +44,21 @@ run it builds `cache\klass_slots.json` from the game files (a few seconds). It r
 | `-` | speed down by 0.25x |
 | Ctrl+C | quit; restores 1x speed and the stock gem values |
 
-Speed changes are printed and appended to `logs\gobrr.txt`.
+Speed changes are printed and appended to `logs\gobrr.txt`. Keys are polled on a fast
+background thread, so `+`/`-` respond immediately even while the script is reading memory.
 
 Speed is applied during normal play and boss fights; pause and selection screens are left to the game.
+
+## Auto-slow
+
+The chosen speed is temporarily dropped to 1x (never below your chosen speed) at risky
+moments, then restored when it is safe again:
+
+* a boss is on screen (`MainManager.currentBoss`),
+* you are close to the boss (`currentSegment` within 2 of the boss segment),
+* your HP falls below 40% of the highest HP seen this level.
+
+These are the same detections the upstream dev tools used for their fast-forward key.
 
 ## Gem multipliers
 

@@ -1,7 +1,7 @@
 """Live game state for gobrr: is a level running, and in which game state.
 
 Derived from linygany1/korridor-helper, tools/live.py (trimmed to the fields gobrr uses:
-in_level, started, state). Read-only.
+in_level, started, state, hp, segment, boss). Read-only.
 """
 import time
 
@@ -35,9 +35,9 @@ class Live:
         return instance
 
     def read(self):
-        """Return a dict with in_level, started and state (state is a name or None)."""
+        """Return a dict with in_level, started, state, hp, segment and boss."""
         self.attach()
-        state = dict(in_level=False, started=False, state=None)
+        state = dict(in_level=False, started=False, state=None, hp=0.0, segment=None, boss=False)
         save_file = self.game.read_u64(self.game.static('Data', 'saveFile'))
         if save_file:
             self.game.learn(save_file)
@@ -45,9 +45,12 @@ class Live:
             if game_save:
                 self.game.learn(game_save)
                 state['started'] = bool(self.game.num(game_save, 'GameSave', 'started', 'b'))
+                state['hp'] = self.game.num(game_save, 'GameSave', 'hp', 'f') or 0.0
         main_manager = self.singleton('MainManager')
         state['in_level'] = bool(main_manager)
         if main_manager:
             game_state_value = self.game.num(main_manager, 'MainManager', 'gameState')
             state['state'] = GAME_STATES.get(game_state_value, game_state_value)
+            state['segment'] = self.game.num(main_manager, 'MainManager', 'currentSegment')
+            state['boss'] = bool(self.game.ptr(main_manager, 'MainManager', 'currentBoss'))
         return state

@@ -8,6 +8,12 @@ Usage:
 -      (and numpad -)              decrease speed
 Ctrl+C restores normal speed and the stock gem values.
 
+Keys are polled on a fast background thread, so +/- respond immediately even while the
+main loop is reading game memory.
+
+Auto-slow: the chosen speed is dropped to normal near a boss, during a boss fight and at
+low HP, then restored when it is safe again (same detections as the upstream dev tools).
+
 Speed changes are printed and appended to logs/gobrr.txt.
 
 Derived from linygany1/korridor-helper (see README.md and NOTICE).
@@ -16,6 +22,7 @@ import ctypes
 import math
 import os
 import sys
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -29,12 +36,20 @@ STEP = 0.25
 MIN_SPEED = 0.5
 MAX_SPEED = 10.0
 TOLERANCE = 0.01
-POLL = 0.1
+POLL = 0.05
+KEY_POLL = 0.01
 GATE_POLL = 1.0
 FIND_RETRY = 1.0
 VK_PLUS = (0xBB, 0x6B)     # OEM = (also Shift+= for +) and numpad +
 VK_MINUS = (0xBD, 0x6D)    # OEM - and numpad -
 ACTIVE_STATES = ('play', 'boss')
+
+# Auto-slow detections, mirroring the upstream dev tools.
+AUTO_SLOW = True
+SLOW_SPEED = 1.0
+BOSS_SEGMENT = 31
+NEAR_BOSS_MARGIN = 2
+LOW_HP_FRACTION = 0.4
 
 # Stock values from KORRIDOR's own gem ItemConfigs (BonusType name -> stock amount).
 # Fixed here instead of read from a catalog, so the port needs no game data extraction.
@@ -78,6 +93,49 @@ def _report_speed(speed):
     log('speed x%g' % speed)
 
 
+class SpeedControl:
+    """Polls the +/- keys on a fast thread so input latency does not depend on memory work."""
+
+    def __init__(self, speed):
+        self._lock = threading.Lock()
+        self._speed = speed
+        self._stop = threading.Event()
+        self._thread = None
+
+    def get(self):
+        with self._lock:
+            return self._speed
+
+    def adjust(self, delta):
+        with self._lock:
+            self._speed = min(MAX_SPEED, max(MIN_SPEED, self._speed + delta))
+            return self._speed
+
+    def start(self):
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+
+    def stop(self):
+        self._stop.set()
+        if self._thread:
+            self._thread.join(timeout=1.0)
+
+    def _run(self):
+        plus_down = minus_down = False
+        while not self._stop.is_set():
+            plus = _any_down(VK_PLUS)
+            minus = _any_down(VK_MINUS)
+            delta = 0
+            if plus and not plus_down:
+                delta = STEP
+            elif minus and not minus_down:
+                delta = -STEP
+            if delta:
+                _report_speed(self.adjust(delta))
+            plus_down, minus_down = plus, minus
+            self._stop.wait(KEY_POLL)
+
+
 def parse_speed(argv):
     """Optional positional multiplier. Returns a positive finite float or raises ValueError."""
     if len(argv) > 2:
@@ -92,6 +150,31 @@ def parse_speed(argv):
     if not math.isfinite(value) or value <= 0:
         raise ValueError('must be a positive number: %r' % raw)
     return value
+
+
+def _update_hp_peak(hp_peak, state):
+    """Track the highest HP seen while playing or paused; reset outside those states."""
+    hp = state.get('hp') or 0.0
+    if state.get('state') in ('play', 'pause'):
+        return max(hp_peak, hp)
+    return 0.0
+
+
+def _target_speed(speed, state, hp_peak):
+    """Return (target, slow, reason). Auto-slow drops to normal near/during bosses and at low HP."""
+    if not AUTO_SLOW:
+        return speed, False, 'safe'
+    hp = state.get('hp') or 0.0
+    segment = state.get('segment')
+    near_boss = segment is not None and segment >= BOSS_SEGMENT - NEAR_BOSS_MARGIN
+    low_hp = bool(hp_peak) and hp < LOW_HP_FRACTION * hp_peak
+    if state.get('boss'):
+        return min(speed, SLOW_SPEED), True, 'boss'
+    if near_boss:
+        return min(speed, SLOW_SPEED), True, 'near boss'
+    if low_hp:
+        return min(speed, SLOW_SPEED), True, 'low HP'
+    return speed, False, 'safe'
 
 
 def configs(game):
@@ -183,28 +266,22 @@ def main(argv):
     print('waiting for KORRIDOR...')
     log('start speed x%g' % speed)
 
+    control = SpeedControl(speed)
+    control.start()
+
     slots = None
     live = None
     time_scale = None
     connected = False
-    plus_down = minus_down = False
     last_error = None
     next_find_time = 0.0
     next_gems_time = 0.0
     shown = {}
+    hp_peak = 0.0
+    was_slow = False
     try:
         while True:
-            plus = _any_down(VK_PLUS)
-            minus = _any_down(VK_MINUS)
-            delta = 0
-            if plus and not plus_down:
-                delta = STEP
-            elif minus and not minus_down:
-                delta = -STEP
-            if delta:
-                speed = min(MAX_SPEED, max(MIN_SPEED, speed + delta))
-                _report_speed(speed)
-            plus_down, minus_down = plus, minus
+            speed = control.get()
             try:
                 if slots is None:
                     slots = C.ensure()
@@ -218,6 +295,11 @@ def main(argv):
                     time_scale = TimeScale(live.game)
                 active = bool(state.get('in_level') and state.get('started') and state.get('state') in ACTIVE_STATES)
                 if active:
+                    hp_peak = _update_hp_peak(hp_peak, state)
+                    target, slow, reason = _target_speed(speed, state, hp_peak)
+                    if slow != was_slow:
+                        print('auto-slow %s (%s)' % ('on' if slow else 'off', reason))
+                        was_slow = slow
                     if time_scale.address is None and time.time() >= next_find_time:
                         time_scale.find()
                         next_find_time = time.time() + FIND_RETRY
@@ -228,8 +310,10 @@ def main(argv):
                     else:
                         last_error = None
                         current = time_scale.get()
-                        if current is not None and abs(current - speed) > TOLERANCE:
-                            time_scale.set(speed)
+                        if current is not None and abs(current - target) > TOLERANCE:
+                            time_scale.set(target)
+                else:
+                    was_slow = False
                 if time.time() >= next_gems_time:
                     apply_gems(live.game, shown)
                     next_gems_time = time.time() + GATE_POLL
@@ -242,6 +326,8 @@ def main(argv):
                 last_error = None
                 next_find_time = 0.0
                 next_gems_time = 0.0
+                hp_peak = 0.0
+                was_slow = False
             time.sleep(POLL)
     except KeyboardInterrupt:
         print('stopping...')
@@ -260,6 +346,8 @@ def main(argv):
             print('restored 1x and stock gem values')
         except Exception:
             print('game not reachable, nothing to restore')
+    finally:
+        control.stop()
     return 0
 
 
