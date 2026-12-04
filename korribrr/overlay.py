@@ -32,13 +32,14 @@ EMBER = '#6a2414'
 EMBER_BRIGHT = '#c0502a'
 GOLD = '#e8a33a'
 BONE = '#d8cfc0'
-BONE_DIM = '#8a8074'
+BONE_DIM = '#b8ad9c'
 SHADOW = '#1a0e08'
 PANEL_ALPHA = 0.85
 REFERENCE_HEIGHT = 1017.0
 MIN_SCALE, MAX_SCALE = 0.6, 2.0
 TICK_MS = 33
 FONT = 'Georgia'
+VK_V = 0x56
 
 GEM_ORDER = ('gem_damage', 'gem_reload', 'gem_armor', 'gem_regen', 'gem_holy')
 GEM_LABELS = {'gem_damage': 'Damage', 'gem_reload': 'Reload', 'gem_armor': 'Armor',
@@ -135,6 +136,8 @@ class Overlay:
         self._items = None
         self._client = None
         self._visible = False
+        self._v_down = False
+        self._enabled = True
         self._error = None
 
     # ------------------------------------------------------------------ public
@@ -206,9 +209,19 @@ class Overlay:
                 print('overlay error: %s' % error)
         self._root.after(TICK_MS, self._tick)
 
+    def _poll_toggle(self):
+        down = bool(user32.GetAsyncKeyState(VK_V) & 0x8000)
+        if down and not self._v_down:
+            self._enabled = not self._enabled
+        self._v_down = down
+
     def _step(self):
+        self._poll_toggle()
         with self._lock:
             state = self._latest
+        if not self._enabled:
+            self._hide()
+            return
         rect = game_rect()
         if rect is None and not self._require_game:
             rect = (0, 0, self._root.winfo_screenwidth(), self._root.winfo_screenheight())
