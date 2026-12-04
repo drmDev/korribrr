@@ -76,6 +76,18 @@ class ConfigTests(unittest.TestCase):
             config = gobrr.load_config(path)
         self.assertEqual(config['default_speed'], gobrr.DEFAULT_SPEED)
 
+    def test_overlay_defaults_off(self):
+        config = gobrr.load_config(os.path.join(tempfile.gettempdir(), 'no-such-gobrr.ini'))
+        self.assertFalse(config['overlay_enabled'])
+
+    def test_overlay_enabled(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, 'gobrr.ini')
+            with open(path, 'w', encoding='utf-8') as file:
+                file.write('[overlay]\nenabled = true\n')
+            config = gobrr.load_config(path)
+        self.assertTrue(config['overlay_enabled'])
+
 
 class StageScalingTests(unittest.TestCase):
     def test_spec_example(self):
@@ -104,6 +116,17 @@ class StageScalingTests(unittest.TestCase):
         multipliers = {'gem_damage': 1.5, 'gem_reload': 1.5, 'gem_armor': 5.0, 'gem_regen': 5.0, 'gem_holy': 2.0}
         self.assertEqual(gobrr._format_stage_log(3, multipliers),
                          'Stage 3 | Damage: 1.50x | Reload: 1.50x | Armor: 5.00x | Regen: 5.00x | Holy: 2.00x')
+
+    def test_overlay_state(self):
+        multipliers = {'gem_damage': 1.5, 'gem_reload': 1.5, 'gem_armor': 5.0, 'gem_regen': 5.0, 'gem_holy': 2.0}
+        state = gobrr._overlay_state(True, 1.25, True, 1.5, 3, multipliers)
+        self.assertTrue(state.active)
+        self.assertEqual(state.speed, 1.25)
+        self.assertTrue(state.auto_slow)
+        self.assertEqual(state.movement, 1.5)
+        self.assertEqual(state.stage, 3)
+        self.assertEqual(state.gems, (('gem_damage', 1.5), ('gem_reload', 1.5), ('gem_armor', 5.0),
+                                      ('gem_regen', 5.0), ('gem_holy', 2.0)))
 
 
 class HpPeakTests(unittest.TestCase):

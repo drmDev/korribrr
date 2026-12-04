@@ -1,0 +1,61 @@
+"""Unit tests for the overlay's pure helpers and state contract (no Tk, no game)."""
+import unittest
+
+from korribrr import overlay
+
+
+class FormatTests(unittest.TestCase):
+    def test_format_multiplier(self):
+        self.assertEqual(overlay.format_multiplier(1.25), '1.25x')
+        self.assertEqual(overlay.format_multiplier(2.0), '2.00x')
+        self.assertEqual(overlay.format_multiplier(10.0), '10.00x')
+
+
+class ScaleTests(unittest.TestCase):
+    def test_reference_height(self):
+        self.assertAlmostEqual(overlay._scale_for(1017), 1.0)
+
+    def test_clamped(self):
+        self.assertEqual(overlay._scale_for(100), overlay.MIN_SCALE)
+        self.assertEqual(overlay._scale_for(5000), overlay.MAX_SCALE)
+
+
+class GeometryTests(unittest.TestCase):
+    def test_ten_percent_and_centered(self):
+        x, y = overlay._panel_geometry(1920, 1080, 300, 200)
+        self.assertEqual(x, 192)
+        self.assertEqual(y, 440)
+
+    def test_narrow_window(self):
+        x, y = overlay._panel_geometry(800, 600, 300, 200)
+        self.assertEqual(x, 80)
+        self.assertEqual(y, 200)
+
+
+class StateTests(unittest.TestCase):
+    def test_equality(self):
+        a = overlay.OverlayState(active=True, speed=1.25, stage=3, gems=(('gem_damage', 1.5),))
+        b = overlay.OverlayState(active=True, speed=1.25, stage=3, gems=(('gem_damage', 1.5),))
+        self.assertEqual(a, b)
+
+    def test_change_detected(self):
+        a = overlay.OverlayState(active=True, speed=1.25)
+        b = overlay.OverlayState(active=True, speed=1.5)
+        self.assertNotEqual(a, b)
+
+    def test_frozen(self):
+        state = overlay.OverlayState()
+        with self.assertRaises(Exception):
+            state.speed = 2.0
+
+
+class NullOverlayTests(unittest.TestCase):
+    def test_noop(self):
+        null = overlay.NullOverlay()
+        null.start()
+        null.publish(overlay.OverlayState(active=True))
+        null.stop()
+
+
+if __name__ == '__main__':
+    unittest.main()

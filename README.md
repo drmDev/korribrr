@@ -72,6 +72,15 @@ when the danger passes.
 The player's base side-to-side speed (`PlayerSettings.baseSpeed`) is raised to 1.5x while
 the script runs and restored on Ctrl+C.
 
+## Overlay
+
+With `[overlay] enabled = true` in `gobrr.ini`, a small click-through panel shows over the
+game during a run: the current speed (with a `+ / -` hint and an `auto-slow` indicator), the
+movement multiplier, and the stage's gem multipliers. It hides on pause, when the game is
+minimized or unfocused, and closes with the script. It needs tkinter (included with the
+standard Python installer) and works in windowed or borderless mode, not exclusive
+fullscreen.
+
 ## Gem multipliers
 
 Gem rewards scale with the stage. Each gem has a starting multiplier (stage 1) and a
@@ -113,7 +122,7 @@ python -m unittest discover -s tests -v
 * `gobrr.bat`: double-click launcher (finds Python 3, installs requirements, runs the script).
 * `gobrr.ini`: editable settings (speed, movement, gem multipliers).
 * `gobrr.py`: the script.
-* `korribrr/`: support package (`gamepath`, `il2cpp`, `timescale`, `memory`, `live`, `cache`).
+* `korribrr/`: support package (`gamepath`, `il2cpp`, `timescale`, `memory`, `live`, `player`, `cache`, `overlay`).
 * `tests/`: `unittest` suite and `run_tests.bat`.
 * `cache/`: generated, ignored by git.
 * `logs/`: generated, ignored by git.

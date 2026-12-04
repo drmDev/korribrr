@@ -16,6 +16,8 @@ from there and the speed stays where you leave it.
 
 The player's base side-to-side movement speed is raised to 1.5x while the script runs.
 
+With [overlay] enabled in gobrr.ini, a small click-through panel shows the live values.
+
 Gem rewards scale with the stage: start + (stage - 1) * increment, from gobrr.ini.
 
 Speed changes are printed and appended to logs/gobrr.txt.
@@ -35,6 +37,7 @@ CONFIG = os.path.join(HERE, 'gobrr.ini')
 sys.path.insert(0, HERE)
 from korribrr import cache as C  # noqa: E402
 from korribrr.live import Live  # noqa: E402
+from korribrr.overlay import INACTIVE, NullOverlay, Overlay, OverlayState  # noqa: E402
 from korribrr.player import PlayerSpeed  # noqa: E402
 from korribrr.timescale import TimeScale  # noqa: E402
 
@@ -108,6 +111,7 @@ def load_config(path=CONFIG):
         base_speed_stock=number('movement', 'base_stock', BASE_SPEED_STOCK),
         gem_mult={gem_id: number('gems', gem_id[len('gem_'):], GEM_MULT[gem_id]) for gem_id in GEM_MULT},
         gem_increment={gem_id: number('gems', gem_id[len('gem_'):] + '_increment', 0.0) for gem_id in GEM_MULT},
+        overlay_enabled=flag('overlay', 'enabled', False),
     )
 
 
@@ -243,6 +247,12 @@ def _format_stage_log(stage_number, multipliers):
         '%s: %.2fx' % (GEM_LOG_LABEL[gem_id], multipliers[gem_id]) for gem_id in multipliers))
 
 
+def _overlay_state(active, speed, auto_slow, movement, stage_number, multipliers):
+    """Snapshot for the overlay, built from values the loop already has."""
+    return OverlayState(active=active, speed=speed, auto_slow=auto_slow, movement=movement,
+                        stage=stage_number, gems=tuple((gem_id, multipliers[gem_id]) for gem_id in multipliers))
+
+
 def configs(game):
     """{gem_id: ItemConfig ptr} from R.itemConfigByID (Dictionary<string, ItemConfig>)."""
     dictionary = game.read_u64(game.static('R', 'itemConfigByID')) if game.klass('R') else 0
@@ -345,6 +355,8 @@ def main(argv):
     print('waiting for KORRIDOR...')
     log('start speed x%g' % speed)
 
+    overlay = Overlay() if config['overlay_enabled'] else NullOverlay()
+    overlay.start()
     control = SpeedControl(speed)
     control.start()
 
@@ -362,6 +374,7 @@ def main(argv):
     shown = {}
     written = {}
     last_stage = None
+    last_snapshot = None
     hp_peak = 0.0
     prev_condition = False
     try:
@@ -405,6 +418,7 @@ def main(argv):
                 if player_speed is None:
                     player_speed = PlayerSpeed(live.game, code_index)
                 active = bool(state.get('in_level') and state.get('started') and state.get('state') in ACTIVE_STATES)
+                condition = False
                 if active:
                     hp_peak = _update_hp_peak(hp_peak, state)
                     condition, reason = _slow_condition(state, hp_peak)
@@ -415,6 +429,11 @@ def main(argv):
                     elif not condition and prev_condition:
                         print('auto-slow off (safe)')
                     prev_condition = condition
+                auto_slow = bool(condition) and abs(speed - SLOW_SPEED) <= TOLERANCE
+                snapshot = _overlay_state(active, speed, auto_slow, PLAYER_SPEED_MULT, stage_number, multipliers)
+                if snapshot != last_snapshot:
+                    overlay.publish(snapshot)
+                    last_snapshot = snapshot
                 if active:
                     if time_scale.address is None and time.time() >= next_find_time:
                         time_scale.find()
@@ -451,6 +470,8 @@ def main(argv):
                 prev_condition = False
                 written.clear()
                 last_stage = None
+                overlay.publish(INACTIVE)
+                last_snapshot = INACTIVE
             time.sleep(POLL)
     except KeyboardInterrupt:
         print('stopping...')
@@ -477,6 +498,7 @@ def main(argv):
             print('game not reachable, nothing to restore')
     finally:
         control.stop()
+        overlay.stop()
     return 0
 
 
