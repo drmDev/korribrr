@@ -42,6 +42,9 @@ TICK_MS = 33
 FONT = 'Metal Mania'
 FONT_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                          'assets', 'fonts', 'MetalMania-Regular.ttf')
+# Font sizes in pixels at the reference height; scaled with the game window.
+FONT_SIZES = dict(title=14, speed=42, label=11, hint=11, body=14, heading=12, gem=14)
+FONT_MIN = dict(title=9, speed=24, label=7, hint=7, body=9, heading=8, gem=9)
 VK_V = 0x56
 
 GEM_ORDER = ('gem_damage', 'gem_reload', 'gem_armor', 'gem_regen', 'gem_holy')
@@ -291,10 +294,7 @@ class Overlay:
         inner = pad + max(6, int(10 * scale))
         gap = max(4, int(8 * scale))
         dot = max(2, int(3 * scale))
-        sizes = dict(title=max(9, int(12 * scale)) + 2, speed=max(24, int(40 * scale)) + 2,
-                     label=max(7, int(9 * scale)) + 2, hint=max(7, int(9 * scale)) + 2,
-                     body=max(9, int(12 * scale)) + 2, heading=max(8, int(10 * scale)) + 2,
-                     gem=max(9, int(12 * scale)) + 2)
+        sizes = {name: max(FONT_MIN[name], int(base * scale)) for name, base in FONT_SIZES.items()}
         fonts = {name: tkfont.Font(root=self._root, family=FONT, size=-size, weight='bold')
                  for name, size in sizes.items()}
         line = {name: fonts[name].metrics('linespace') for name in fonts}

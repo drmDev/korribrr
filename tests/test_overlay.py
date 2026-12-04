@@ -28,6 +28,9 @@ class FontTests(unittest.TestCase):
     def test_font_family(self):
         self.assertEqual(overlay.FONT, 'Metal Mania')
 
+    def test_size_tables_match(self):
+        self.assertEqual(set(overlay.FONT_SIZES), set(overlay.FONT_MIN))
+
 
 class PaletteTests(unittest.TestCase):
     def test_every_gem_has_a_color(self):
