@@ -291,10 +291,10 @@ class Overlay:
         inner = pad + max(6, int(10 * scale))
         gap = max(4, int(8 * scale))
         dot = max(2, int(3 * scale))
-        sizes = dict(title=max(9, int(12 * scale)), speed=max(24, int(40 * scale)),
-                     label=max(7, int(9 * scale)), hint=max(7, int(9 * scale)),
-                     body=max(9, int(12 * scale)), heading=max(8, int(10 * scale)),
-                     gem=max(9, int(12 * scale)))
+        sizes = dict(title=max(9, int(12 * scale)) + 2, speed=max(24, int(40 * scale)) + 2,
+                     label=max(7, int(9 * scale)) + 2, hint=max(7, int(9 * scale)) + 2,
+                     body=max(9, int(12 * scale)) + 2, heading=max(8, int(10 * scale)) + 2,
+                     gem=max(9, int(12 * scale)) + 2)
         fonts = {name: tkfont.Font(root=self._root, family=FONT, size=-size, weight='bold')
                  for name, size in sizes.items()}
         line = {name: fonts[name].metrics('linespace') for name in fonts}
