@@ -20,6 +20,7 @@ Speed changes are printed and appended to logs/gobrr.txt.
 
 Derived from linygany1/korridor-helper (see README.md and NOTICE).
 """
+import configparser
 import ctypes
 import math
 import os
@@ -28,6 +29,7 @@ import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+CONFIG = os.path.join(HERE, 'gobrr.ini')
 sys.path.insert(0, HERE)
 from korribrr import cache as C  # noqa: E402
 from korribrr.live import Live  # noqa: E402
@@ -71,6 +73,37 @@ GEM_MULT = {'gem_damage': 1.5, 'gem_reload': 1.5, 'gem_armor': 3.0, 'gem_regen':
 GEM_LABEL = {'gem_damage': 'damage', 'gem_reload': 'fire rate', 'gem_armor': 'armor',
              'gem_regen': 'regen', 'gem_holy': 'holy cooldown'}
 LOG = os.path.join(HERE, 'logs', 'gobrr.txt')
+
+
+def load_config(path=CONFIG):
+    """Read gobrr.ini; missing file or values fall back to the built-in defaults."""
+    parser = configparser.ConfigParser()
+    parser.read(path, encoding='utf-8')
+
+    def number(section, key, default):
+        try:
+            return float(parser.get(section, key))
+        except (configparser.Error, ValueError):
+            return default
+
+    def flag(section, key, default):
+        try:
+            return parser.getboolean(section, key)
+        except (configparser.Error, ValueError):
+            return default
+
+    return dict(
+        default_speed=number('speed', 'default', DEFAULT_SPEED),
+        step=number('speed', 'step', STEP),
+        min_speed=number('speed', 'min', MIN_SPEED),
+        max_speed=number('speed', 'max', MAX_SPEED),
+        slow_speed=number('speed', 'slow', SLOW_SPEED),
+        auto_slow=flag('speed', 'auto_slow', AUTO_SLOW),
+        low_hp_fraction=number('speed', 'low_hp_fraction', LOW_HP_FRACTION),
+        player_speed_mult=number('movement', 'multiplier', PLAYER_SPEED_MULT),
+        base_speed_stock=number('movement', 'base_stock', BASE_SPEED_STOCK),
+        gem_mult={gem_id: number('gems', gem_id[len('gem_'):], GEM_MULT[gem_id]) for gem_id in GEM_MULT},
+    )
 
 
 def _safe_console():
@@ -260,7 +293,21 @@ def restore_gems(game):
 
 
 def main(argv):
+    global DEFAULT_SPEED, STEP, MIN_SPEED, MAX_SPEED, SLOW_SPEED, AUTO_SLOW, LOW_HP_FRACTION
+    global BASE_SPEED_STOCK, PLAYER_SPEED_MULT, PLAYER_SPEED_TARGET, GEM_MULT
     _safe_console()
+    config = load_config()
+    DEFAULT_SPEED = config['default_speed']
+    STEP = config['step']
+    MIN_SPEED = config['min_speed']
+    MAX_SPEED = config['max_speed']
+    SLOW_SPEED = config['slow_speed']
+    AUTO_SLOW = config['auto_slow']
+    LOW_HP_FRACTION = config['low_hp_fraction']
+    BASE_SPEED_STOCK = config['base_speed_stock']
+    PLAYER_SPEED_MULT = config['player_speed_mult']
+    PLAYER_SPEED_TARGET = BASE_SPEED_STOCK * PLAYER_SPEED_MULT
+    GEM_MULT = config['gem_mult']
     try:
         speed = parse_speed(argv)
     except ValueError as error:

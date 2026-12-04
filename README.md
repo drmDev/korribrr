@@ -43,6 +43,11 @@ Keep the window open. Start the game first or after; the script waits for it. No
 data extraction is needed: on the first run it builds `cache\klass_slots.json` from the game
 files (a few seconds) and rebuilds it when `GameAssembly.dll` changes size (game update).
 
+## Settings
+
+`gobrr.ini` holds the twiddled values: game speed (`[speed]`), player movement speed
+(`[movement]`) and gem multipliers (`[gems]`). Edit it and restart the script.
+
 ## Keys
 
 | Key | Action |
@@ -101,6 +106,7 @@ python -m unittest discover -s tests -v
 ## Files
 
 * `gobrr.bat`: double-click launcher (finds Python 3, installs requirements, runs the script).
+* `gobrr.ini`: editable settings (speed, movement, gem multipliers).
 * `gobrr.py`: the script.
 * `korribrr/`: support package (`gamepath`, `il2cpp`, `timescale`, `memory`, `live`, `cache`).
 * `tests/`: `unittest` suite and `run_tests.bat`.

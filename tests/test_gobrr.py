@@ -1,4 +1,6 @@
 """Unit tests for gobrr's pure logic and gem writes (no game process needed)."""
+import os
+import tempfile
 import unittest
 from unittest import mock
 
@@ -42,6 +44,39 @@ class ParseSpeedTests(unittest.TestCase):
         for raw in ('inf', 'nan'):
             with self.assertRaises(ValueError):
                 gobrr.parse_speed(['gobrr.py', raw])
+
+
+class ConfigTests(unittest.TestCase):
+    def test_missing_file_uses_defaults(self):
+        config = gobrr.load_config(os.path.join(tempfile.gettempdir(), 'no-such-gobrr.ini'))
+        self.assertEqual(config['default_speed'], gobrr.DEFAULT_SPEED)
+        self.assertEqual(config['gem_mult'], gobrr.GEM_MULT)
+
+    def test_overrides(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, 'gobrr.ini')
+            with open(path, 'w', encoding='utf-8') as file:
+                file.write('[speed]\ndefault = 2\nstep = 0.5\n\n[movement]\nmultiplier = 2\n\n[gems]\ndamage = 3\n')
+            config = gobrr.load_config(path)
+        self.assertEqual(config['default_speed'], 2.0)
+        self.assertEqual(config['step'], 0.5)
+        self.assertEqual(config['player_speed_mult'], 2.0)
+        self.assertEqual(config['gem_mult']['gem_damage'], 3.0)
+        self.assertEqual(config['gem_mult']['gem_armor'], gobrr.GEM_MULT['gem_armor'])
+
+    def test_invalid_value_uses_default(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, 'gobrr.ini')
+            with open(path, 'w', encoding='utf-8') as file:
+                file.write('[speed]\ndefault = fast\n')
+            config = gobrr.load_config(path)
+        self.assertEqual(config['default_speed'], gobrr.DEFAULT_SPEED)
+
+    def test_repo_ini_matches_defaults(self):
+        config = gobrr.load_config(gobrr.CONFIG)
+        self.assertEqual(config['default_speed'], 1.25)
+        self.assertEqual(config['player_speed_mult'], 1.5)
+        self.assertEqual(config['gem_mult']['gem_armor'], 3.0)
 
 
 class HpPeakTests(unittest.TestCase):
