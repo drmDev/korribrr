@@ -14,6 +14,8 @@ main loop is reading game memory.
 Auto-slow: the speed is reset to 1.25x when a boss appears or at low HP; +/- then adjust
 from there and the speed stays where you leave it.
 
+The player's base side-to-side movement speed is raised to 1.5x while the script runs.
+
 Speed changes are printed and appended to logs/gobrr.txt.
 
 Derived from linygany1/korridor-helper (see README.md and NOTICE).
@@ -29,6 +31,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from korribrr import cache as C  # noqa: E402
 from korribrr.live import Live  # noqa: E402
+from korribrr.player import PlayerSpeed  # noqa: E402
 from korribrr.timescale import TimeScale  # noqa: E402
 
 DEFAULT_SPEED = 1.25
@@ -49,6 +52,11 @@ ACTIVE_STATES = ('play', 'boss')
 AUTO_SLOW = True
 SLOW_SPEED = 1.25
 LOW_HP_FRACTION = 0.4
+
+# Stock baseSpeed from PlayerSettings; fixed here like the gem stock values so no asset extraction is needed.
+BASE_SPEED_STOCK = 4.0
+PLAYER_SPEED_MULT = 1.5
+PLAYER_SPEED_TARGET = BASE_SPEED_STOCK * PLAYER_SPEED_MULT
 
 # Stock values from KORRIDOR's own gem ItemConfigs (BonusType name -> stock amount).
 # Fixed here instead of read from a catalog, so the port needs no game data extraction.
@@ -271,6 +279,8 @@ def main(argv):
     slots = None
     live = None
     time_scale = None
+    player_speed = None
+    code_index = None
     connected = False
     last_error = None
     next_find_time = 0.0
@@ -303,8 +313,13 @@ def main(argv):
                 if not connected:
                     print('connected to KORRIDOR')
                     connected = True
+                if code_index is None:
+                    from korribrr import il2cpp
+                    _, _, code_index = il2cpp.build_index(extra=('UnityEngine.CoreModule.dll',))
                 if time_scale is None:
-                    time_scale = TimeScale(live.game)
+                    time_scale = TimeScale(live.game, code_index)
+                if player_speed is None:
+                    player_speed = PlayerSpeed(live.game, code_index)
                 active = bool(state.get('in_level') and state.get('started') and state.get('state') in ACTIVE_STATES)
                 if active:
                     hp_peak = _update_hp_peak(hp_peak, state)
@@ -329,6 +344,12 @@ def main(argv):
                         current = time_scale.get()
                         if current is not None and abs(current - speed) > TOLERANCE:
                             time_scale.set(speed)
+                if player_speed.address is None:
+                    player_speed.find()
+                if player_speed.address is not None:
+                    current = player_speed.get()
+                    if current is not None and abs(current - PLAYER_SPEED_TARGET) > TOLERANCE:
+                        player_speed.set(PLAYER_SPEED_TARGET)
                 if time.time() >= next_gems_time:
                     apply_gems(live.game, shown)
                     next_gems_time = time.time() + GATE_POLL
@@ -338,6 +359,7 @@ def main(argv):
                     connected = False
                 live = None
                 time_scale = None
+                player_speed = None
                 last_error = None
                 next_find_time = 0.0
                 next_gems_time = 0.0
@@ -358,7 +380,13 @@ def main(argv):
                 time_scale.find()
             if time_scale.address:
                 time_scale.set(1.0)
-            print('restored 1x and stock gem values')
+            if player_speed is None:
+                player_speed = PlayerSpeed(live.game)
+            if player_speed.address is None:
+                player_speed.find()
+            if player_speed.address:
+                player_speed.set(BASE_SPEED_STOCK)
+            print('restored 1x, stock gem values and base speed')
         except Exception:
             print('game not reachable, nothing to restore')
     finally:

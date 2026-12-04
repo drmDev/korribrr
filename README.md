@@ -62,6 +62,11 @@ When a boss appears or your HP falls below 40% of the highest HP seen this level
 is reset to 1.25x. From there `+`/`-` adjust normally, and the speed stays where you leave it
 when the danger passes.
 
+## Movement speed
+
+The player's base side-to-side speed (`PlayerSettings.baseSpeed`) is raised to 1.5x while
+the script runs and restored on Ctrl+C.
+
 ## Gem multipliers
 
 Applied to the gems the gates hand out, in memory, for every future pickup:
