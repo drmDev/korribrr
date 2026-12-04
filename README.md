@@ -75,14 +75,23 @@ the script runs and restored on Ctrl+C.
 ## Overlay
 
 With `[overlay] enabled = true` in `gobrr.ini`, a small click-through panel shows over the
-game during a run: the current speed (with a `+ / -` hint and an `auto-slow` indicator), the
-movement multiplier, and the stage's gem multipliers. It uses the bundled
-`assets/pngs/ui_frame.png` as the panel background (scaled with Pillow) and the bundled Metal
-Mania font (loaded privately at startup, so no install is needed). Press `v` to toggle it.
-`left` and `top` set its position as a fraction of the game window. It hides on pause, when
-the game is minimized or unfocused, and closes with the script. It needs tkinter (included
-with the standard Python installer) and works in windowed or borderless mode, not exclusive
-fullscreen.
+game during a run. The title, speed label, speed value and `+ / -` hint are centered; the
+speed value is the largest element and its color tracks the effective speed (blue below 1.0x,
+ivory at 1.0x, muted gold below 1.5x, amber below 2.5x, hot orange below 4.0x, infernal red at
+4.0x+). Movement and gem values are right-aligned, the stage uses Roman numerals, and a
+divider separates Movement from Gems. Gem rows use tinted icons (crossed swords, lightning,
+shield, heart, sun) and gem values are muted ivory at 1.0x, bright gold above, and cool blue
+below. When a boss triggers auto-slow, the speed turns cool blue, the hint becomes
+`AUTO-SLOW: BOSS`, and a `Target: 2.50x` line shows the speed that will resume. Brief glows
+mark speed up (orange), speed down (blue), stage advance (gold) and auto-slow start (blue).
+
+The panel uses the bundled `assets/pngs/ui_frame.png` background, `assets/pngs/icons/*.png`
+gem icons and `assets/pngs/glow.png` radial glow (all scaled with Pillow), plus the bundled
+Metal Mania font (loaded privately at startup, so no install is needed). Press `v` to toggle
+it. `left` and `top` set its position as a fraction of the game window. It hides on pause,
+when the game is minimized or unfocused, and closes with the script. It needs tkinter
+(included with the standard Python installer) and works in windowed or borderless mode, not
+exclusive fullscreen.
 
 ## Gem multipliers
 
@@ -126,6 +135,8 @@ python -m unittest discover -s tests -v
 * `gobrr.ini`: editable settings (speed, movement, gem multipliers).
 * `gobrr.py`: the script.
 * `korribrr/`: support package (`gamepath`, `il2cpp`, `timescale`, `memory`, `live`, `player`, `cache`, `overlay`).
+* `assets/`: bundled font, panel frame, gem icons and glow.
+* `tools/`: `make_overlay_assets.py` regenerates the icons and glow.
 * `tests/`: `unittest` suite and `run_tests.bat`.
 * `cache/`: generated, ignored by git.
 * `logs/`: generated, ignored by git.

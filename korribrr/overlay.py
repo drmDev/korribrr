@@ -5,8 +5,9 @@ immutable OverlayState and it draws that. Tk lives on its own daemon thread, so 
 loop never blocks on window work.
 
 The look is an infernal dungeon plaque: blackened stone, iron framing, ember glow, bone text
-and a large gold speed value. Everything is drawn with Tk canvas primitives, so there are no
-image assets or extra dependencies.
+and a large gold speed value. The panel background is the bundled `assets/pngs/ui_frame.png`;
+gem icons and the radial glow are bundled white PNGs tinted at runtime. Everything is cached,
+so rendering is just text and image swaps.
 
 Run the self-test (shows a sample panel for a few seconds):
     python -m korribrr.overlay
@@ -15,12 +16,14 @@ import ctypes
 import ctypes.wintypes as wt
 import os
 import threading
+import time
 from dataclasses import dataclass
 
 user32 = ctypes.windll.user32
 
 GWL_EXSTYLE = -20
 WS_EX_LAYERED, WS_EX_TRANSPARENT, WS_EX_TOOLWINDOW, WS_EX_NOACTIVATE = 0x80000, 0x20, 0x80, 0x08000000
+SW_HIDE, SW_SHOWNOACTIVATE = 0, 4
 
 KEY = '#010101'            # transparent color key (corners and gaps)
 STONE = '#0d0c0b'
@@ -44,6 +47,10 @@ FONT_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file_
                          'assets', 'fonts', 'MetalMania-Regular.ttf')
 FRAME_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                           'assets', 'pngs', 'ui_frame.png')
+ICON_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        'assets', 'pngs', 'icons')
+GLOW_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                         'assets', 'pngs', 'glow.png')
 # Font sizes in pixels at the reference height; scaled with the game window.
 FONT_SIZES = dict(title=14, speed=42, label=11, hint=11, body=14, heading=12, gem=14)
 FONT_MIN = dict(title=9, speed=24, label=7, hint=7, body=9, heading=8, gem=9)
@@ -54,6 +61,21 @@ GEM_LABELS = {'gem_damage': 'Damage', 'gem_rate_of_fire': 'Rate of Fire', 'gem_a
               'gem_regen': 'Regen', 'gem_holy': 'Holy'}
 GEM_COLORS = {'gem_damage': '#d84a2a', 'gem_rate_of_fire': '#e06a30', 'gem_armor': '#6a8aa8',
               'gem_regen': '#6a9a5a', 'gem_holy': '#d8c070'}
+ICON_PATHS = {'gem_damage': os.path.join(ICON_DIR, 'damage.png'),
+              'gem_rate_of_fire': os.path.join(ICON_DIR, 'rate_of_fire.png'),
+              'gem_armor': os.path.join(ICON_DIR, 'armor.png'),
+              'gem_regen': os.path.join(ICON_DIR, 'regen.png'),
+              'gem_holy': os.path.join(ICON_DIR, 'holy.png')}
+
+# Centralized speed colors. Edit these to retune the thresholds.
+SPEED_COLORS = dict(below_one='#91BCE0', one='#E4D5BD', below_one_five='#DFB36C',
+                    below_two_five='#F7A43B', below_four='#F66B35', four_plus='#FF4646')
+GEM_VALUE_COLORS = dict(vanilla='#A69B90', increased='#E9BB6B', decreased='#91BCE0')
+GLOW_MS = 300
+GLOW_FRAMES = 10
+
+_ROMAN = ((1000, 'M'), (900, 'CM'), (500, 'D'), (400, 'CD'), (100, 'C'), (90, 'XC'),
+          (50, 'L'), (40, 'XL'), (10, 'X'), (9, 'IX'), (5, 'V'), (4, 'IV'), (1, 'I'))
 
 
 @dataclass(frozen=True)
@@ -62,6 +84,8 @@ class OverlayState:
     active: bool = False
     speed: float = 1.0
     auto_slow: bool = False
+    auto_slow_reason: str = ''
+    auto_slow_target: float = 0.0
     movement: float = 1.0
     stage: int = 1
     gems: tuple = ()       # ((gem_id, multiplier), ...)
@@ -72,6 +96,41 @@ INACTIVE = OverlayState()
 
 def format_multiplier(value):
     return '%.2fx' % value
+
+
+def _roman(n):
+    """Roman numeral for a 1-based stage number (1 -> I, 4 -> IV, 9 -> IX)."""
+    n = max(1, int(n))
+    out = []
+    for value, numeral in _ROMAN:
+        while n >= value:
+            out.append(numeral)
+            n -= value
+    return ''.join(out)
+
+
+def _speed_color(speed):
+    """Color for the effective speed, from the centralized SPEED_COLORS table."""
+    if speed < 1.0 - 1e-6:
+        return SPEED_COLORS['below_one']
+    if abs(speed - 1.0) <= 1e-6:
+        return SPEED_COLORS['one']
+    if speed < 1.5:
+        return SPEED_COLORS['below_one_five']
+    if speed < 2.5:
+        return SPEED_COLORS['below_two_five']
+    if speed < 4.0:
+        return SPEED_COLORS['below_four']
+    return SPEED_COLORS['four_plus']
+
+
+def _gem_value_color(mult):
+    """Vanilla, increased or decreased color for a gem multiplier."""
+    if abs(mult - 1.0) <= 1e-6:
+        return GEM_VALUE_COLORS['vanilla']
+    if mult > 1.0:
+        return GEM_VALUE_COLORS['increased']
+    return GEM_VALUE_COLORS['decreased']
 
 
 def _scale_for(height):
@@ -123,6 +182,15 @@ def _frame_size():
         return None
 
 
+def _tint(image, color):
+    """Recolor a white RGBA image to `color`, keeping its alpha."""
+    from PIL import Image
+    r, g, b = int(color[1:3], 16), int(color[3:5], 16), int(color[5:7], 16)
+    tinted = Image.new('RGBA', image.size, (r, g, b, 0))
+    tinted.putalpha(image.getchannel('A'))
+    return tinted
+
+
 def game_rect(title='KORRIDOR'):
     """Client area of the game window in screen pixels: (x, y, w, h) or None."""
     hwnd = user32.FindWindowW(None, title)
@@ -172,6 +240,17 @@ class Overlay:
         self._v_down = False
         self._enabled = True
         self._frame_image = None
+        self._icon_sources = {}
+        self._icon_cache = {}
+        self._glow_source = None
+        self._glow_cache = {}
+        self._glow_items = {}
+        self._glow_state = {}
+        self._speed_glow_size = (40, 20)
+        self._gems_glow_size = (40, 20)
+        self._last_speed = None
+        self._last_stage = None
+        self._last_auto_slow = False
         self._error = None
 
     # ------------------------------------------------------------------ public
@@ -193,6 +272,7 @@ class Overlay:
         try:
             _set_dpi_awareness()
             _load_font()
+            self._load_assets()
             import tkinter as tk
             tk.NoDefaultRoot()
             self._tk = tk
@@ -223,12 +303,39 @@ class Overlay:
             self._canvas = None
             self._items = None
             self._frame_image = None
+            self._icon_sources = {}
+            self._icon_cache = {}
+            self._glow_source = None
+            self._glow_cache = {}
+            self._glow_items = {}
+            self._glow_state = {}
             self._tk = None
             if root is not None:
                 try:
                     root.destroy()
                 except Exception:
                     pass
+
+    def _load_assets(self):
+        """Load the white icon and glow sources once; tinted variants are cached later."""
+        try:
+            from PIL import Image
+        except ImportError:
+            return
+        for gem_id, path in ICON_PATHS.items():
+            if not os.path.isfile(path):
+                continue
+            try:
+                with Image.open(path) as image:
+                    self._icon_sources[gem_id] = image.convert('RGBA').copy()
+            except Exception:
+                pass
+        if os.path.isfile(GLOW_PATH):
+            try:
+                with Image.open(GLOW_PATH) as image:
+                    self._glow_source = image.convert('RGBA').copy()
+            except Exception:
+                self._glow_source = None
 
     def _tick(self):
         if self._stop.is_set():
@@ -321,10 +428,71 @@ class Overlay:
         except Exception:
             return False
 
+    def _icon(self, gem_id, size):
+        """Tinted, scaled icon for a gem, cached by (gem_id, size); None if unavailable."""
+        key = (gem_id, size)
+        if key in self._icon_cache:
+            return self._icon_cache[key]
+        source = self._icon_sources.get(gem_id)
+        if source is None:
+            return None
+        try:
+            from PIL import Image, ImageTk
+            color = GEM_COLORS.get(gem_id, BONE)
+            image = _tint(source, color).resize((size, size), Image.LANCZOS)
+            photo = ImageTk.PhotoImage(image, master=self._root)
+            self._icon_cache[key] = photo
+            return photo
+        except Exception:
+            return None
+
+    def _glow_frames(self, color, size):
+        """Pre-rendered fading glow frames for a color and (w, h) size, cached."""
+        key = (color, size)
+        if key in self._glow_cache:
+            return self._glow_cache[key]
+        if self._glow_source is None:
+            return None
+        try:
+            from PIL import Image, ImageTk
+            base = _tint(self._glow_source, color).resize(size, Image.LANCZOS)
+            alpha = base.getchannel('A')
+            frames = []
+            for index in range(GLOW_FRAMES):
+                level = 255 * (1 - index / (GLOW_FRAMES - 1))
+                frame = base.copy()
+                frame.putalpha(alpha.point(lambda v, level=level: int(v * level / 255)))
+                frames.append(ImageTk.PhotoImage(frame, master=self._root))
+            self._glow_cache[key] = frames
+            return frames
+        except Exception:
+            return None
+
+    def _start_glow(self, key, color, size):
+        frames = self._glow_frames(color, size)
+        if not frames:
+            return
+        self._glow_state[key] = (time.time(), frames)
+        self._canvas.itemconfigure(self._glow_items[key], state='normal')
+
+    def _update_glow(self, key):
+        state = self._glow_state.get(key)
+        if not state:
+            return
+        start, frames = state
+        elapsed = (time.time() - start) * 1000
+        if elapsed >= GLOW_MS:
+            self._glow_state.pop(key, None)
+            self._canvas.itemconfigure(self._glow_items[key], state='hidden')
+            return
+        index = min(len(frames) - 1, int(elapsed / GLOW_MS * len(frames)))
+        self._canvas.itemconfigure(self._glow_items[key], image=frames[index])
+
     def _relayout(self, client_w, client_h, state):
         import tkinter.font as tkfont
         c = self._canvas
         c.delete('all')
+        self._glow_state = {}
         scale = _scale_for(client_h)
         pad = max(8, int(12 * scale))
         inner = pad + max(6, int(10 * scale))
@@ -337,20 +505,20 @@ class Overlay:
         gems = state.gems or tuple((gem_id, 1.0) for gem_id in GEM_ORDER)
 
         title_w = fonts['title'].measure('KORRIBRR')
-        auto_w = fonts['hint'].measure('auto-slow')
+        auto_w = fonts['hint'].measure('AUTO-SLOW: BOSS')
         speed_w = fonts['speed'].measure('10.00x')
         hint_w = fonts['hint'].measure('+ / -')
         body_w = fonts['body'].measure('Movement')
         value_w = fonts['body'].measure('10.00x')
         heading_left_w = fonts['heading'].measure('GEMS')
-        heading_right_w = fonts['heading'].measure('STAGE 99')
+        heading_right_w = fonts['heading'].measure('STAGE XVIII')
         gem_label_w = max(fonts['gem'].measure(GEM_LABELS.get(gem_id, gem_id)) for gem_id, _ in gems)
         gem_value_w = fonts['gem'].measure('10.00x')
         content_w = max(title_w + gap + auto_w, speed_w + gap + hint_w, body_w + gap + value_w,
                         heading_left_w + gap + heading_right_w,
-                        gem_label_w + dot * 2 + gap + gem_value_w)
-        text_h = (line['title'] + line['label'] + line['speed'] + line['body']
-                  + line['heading'] + len(gems) * line['gem'] + gap * 5)
+                        gem_label_w + line['gem'] + gap + gem_value_w)
+        text_h = (line['title'] + line['label'] + line['speed'] + line['hint'] * 2 + line['body']
+                  + line['heading'] + len(gems) * line['gem'] + gap * 7)
         frame = _frame_size()
         if frame:
             frame_w, frame_h = frame
@@ -379,48 +547,76 @@ class Overlay:
             self._draw_frame(panel_w, panel_h, scale, pad)
 
         right = panel_w - inner_x
+        center = panel_w / 2
         y = inner_top
         items = {}
-        items['title'] = c.create_text(inner_x, y, text='KORRIBRR', fill=BONE, anchor='nw',
+        # glow items sit above the frame and below the text
+        self._glow_items = {
+            'speed': c.create_image(center, y, anchor='center', image='', state='hidden'),
+            'gems': c.create_image(center, y, anchor='center', image='', state='hidden'),
+        }
+        items['title'] = c.create_text(center, y, text='KORRIBRR', fill=BONE, anchor='n',
                                        font=(FONT, -sizes['title'], 'bold'))
         items['auto'] = c.create_text(right, y, text='', fill=EMBER_BRIGHT, anchor='ne',
                                       font=(FONT, -sizes['hint'], 'bold'))
         y += line['title'] + gap
         c.create_line(inner_x, y, right, y, fill=EMBER, width=1)
-        c.create_polygon(panel_w / 2, y - 3, panel_w / 2 + 3, y, panel_w / 2, y + 3, panel_w / 2 - 3, y,
+        c.create_polygon(center, y - 3, center + 3, y, center, y + 3, center - 3, y,
                          fill=GOLD, outline='')
         y += gap
-        items['speed_label'] = c.create_text(inner_x, y, text='SPEED', fill=BONE_DIM, anchor='nw',
+        items['speed_label'] = c.create_text(center, y, text='SPEED', fill=BONE_DIM, anchor='n',
                                              font=(FONT, -sizes['label'], 'bold'))
         y += line['label']
-        items['speed_shadow'] = c.create_text(inner_x + 2, y + 2, text='', fill=SHADOW, anchor='nw',
+        speed_y = y
+        items['speed_shadow'] = c.create_text(center + 2, y + 2, text='', fill=SHADOW, anchor='n',
                                               font=(FONT, -sizes['speed'], 'bold'))
-        items['speed'] = c.create_text(inner_x, y, text='', fill=GOLD, anchor='nw',
+        items['speed'] = c.create_text(center, y, text='', fill=GOLD, anchor='n',
                                        font=(FONT, -sizes['speed'], 'bold'))
-        items['hint'] = c.create_text(right, y + line['speed'] - line['hint'], text='+ / -', fill=BONE_DIM,
-                                      anchor='ne', font=(FONT, -sizes['hint'], 'bold'))
         y += line['speed'] + gap
+        items['hint'] = c.create_text(center, y, text='+ / -', fill=BONE_DIM, anchor='n',
+                                      font=(FONT, -sizes['hint'], 'bold'))
+        y += line['hint']
+        items['target'] = c.create_text(center, y, text='', fill=BONE_DIM, anchor='n',
+                                        font=(FONT, -sizes['hint'], 'bold'))
+        y += line['hint'] + gap
         items['movement_label'] = c.create_text(inner_x, y, text='Movement', fill=BONE_DIM, anchor='nw',
                                                 font=(FONT, -sizes['body'], 'bold'))
         items['movement_value'] = c.create_text(right, y, text='', fill=BONE, anchor='ne',
                                                 font=(FONT, -sizes['body'], 'bold'))
         y += line['body'] + gap
+        c.create_line(inner_x, y, right, y, fill=EMBER, width=1)
+        c.create_polygon(center, y - 3, center + 3, y, center, y + 3, center - 3, y,
+                         fill=GOLD, outline='')
+        y += gap
         items['heading_left'] = c.create_text(inner_x, y, text='GEMS', fill=BONE_DIM, anchor='nw',
                                               font=(FONT, -sizes['heading'], 'bold'))
         items['heading_right'] = c.create_text(right, y, text='', fill=GOLD, anchor='ne',
                                                font=(FONT, -sizes['heading'], 'bold'))
         y += line['heading'] + gap
+        gems_y = y
         items['gems'] = []
+        icon_size = line['gem']
         for gem_id, _ in gems:
             color = GEM_COLORS.get(gem_id, BONE)
-            c.create_oval(inner_x, y + line['gem'] / 2 - dot, inner_x + dot * 2, y + line['gem'] / 2 + dot,
-                          fill=color, outline='')
-            label = c.create_text(inner_x + dot * 2 + gap, y, text=GEM_LABELS.get(gem_id, gem_id),
+            icon = self._icon(gem_id, icon_size)
+            if icon is not None:
+                c.create_image(inner_x, y + line['gem'] / 2, anchor='w', image=icon)
+                label_x = inner_x + icon_size + gap
+            else:
+                c.create_oval(inner_x, y + line['gem'] / 2 - dot, inner_x + dot * 2, y + line['gem'] / 2 + dot,
+                              fill=color, outline='')
+                label_x = inner_x + dot * 2 + gap
+            label = c.create_text(label_x, y, text=GEM_LABELS.get(gem_id, gem_id),
                                   fill=color, anchor='nw', font=(FONT, -sizes['gem'], 'bold'))
             value = c.create_text(right, y, text='', fill=BONE, anchor='ne',
                                   font=(FONT, -sizes['gem'], 'bold'))
             items['gems'].append((gem_id, label, value))
             y += line['gem']
+        gems_h = len(gems) * line['gem']
+        c.coords(self._glow_items['speed'], center, speed_y + line['speed'] / 2)
+        c.coords(self._glow_items['gems'], center, gems_y + gems_h / 2)
+        self._speed_glow_size = (max(40, int(speed_w * 1.6)), max(20, int(line['speed'] * 2.2)))
+        self._gems_glow_size = (max(40, int(panel_w * 0.7)), max(20, int(gems_h * 1.4)))
         self._items = items
 
     def _apply(self, state):
@@ -428,12 +624,37 @@ class Overlay:
         speed = format_multiplier(state.speed)
         c.itemconfigure(self._items['speed'], text=speed)
         c.itemconfigure(self._items['speed_shadow'], text=speed)
-        c.itemconfigure(self._items['auto'], text='auto-slow' if state.auto_slow else '')
+        color = SPEED_COLORS['below_one'] if state.auto_slow else _speed_color(state.speed)
+        c.itemconfigure(self._items['speed'], fill=color)
+        if state.auto_slow:
+            c.itemconfigure(self._items['hint'], text='AUTO-SLOW: %s' % state.auto_slow_reason.upper())
+            c.itemconfigure(self._items['target'], text='Target: %s' % format_multiplier(state.auto_slow_target))
+        else:
+            c.itemconfigure(self._items['hint'], text='+ / -')
+            c.itemconfigure(self._items['target'], text='')
         c.itemconfigure(self._items['movement_value'], text=format_multiplier(state.movement))
-        c.itemconfigure(self._items['heading_right'], text='STAGE %d' % state.stage)
+        c.itemconfigure(self._items['heading_right'], text='STAGE %s' % _roman(state.stage))
         values = dict(state.gems)
         for gem_id, label_id, value_id in self._items['gems']:
-            c.itemconfigure(value_id, text=format_multiplier(values.get(gem_id, 1.0)))
+            mult = values.get(gem_id, 1.0)
+            c.itemconfigure(value_id, text=format_multiplier(mult), fill=_gem_value_color(mult))
+        self._animate(state)
+
+    def _animate(self, state):
+        if self._last_speed is not None:
+            if state.speed > self._last_speed + 1e-6:
+                self._start_glow('speed', SPEED_COLORS['below_four'], self._speed_glow_size)
+            elif state.speed < self._last_speed - 1e-6:
+                self._start_glow('speed', SPEED_COLORS['below_one'], self._speed_glow_size)
+        if state.auto_slow and not self._last_auto_slow:
+            self._start_glow('speed', SPEED_COLORS['below_one'], self._speed_glow_size)
+        if self._last_stage is not None and state.stage > self._last_stage:
+            self._start_glow('gems', GEM_VALUE_COLORS['increased'], self._gems_glow_size)
+        self._last_speed = state.speed
+        self._last_stage = state.stage
+        self._last_auto_slow = state.auto_slow
+        self._update_glow('speed')
+        self._update_glow('gems')
 
     def _show(self):
         if not self._visible:
@@ -447,8 +668,8 @@ class Overlay:
 
 
 def _self_test():
-    import time
-    sample = OverlayState(active=True, speed=1.25, auto_slow=True, movement=1.5, stage=3,
+    sample = OverlayState(active=True, speed=1.25, auto_slow=True, auto_slow_reason='boss',
+                          auto_slow_target=2.5, movement=1.5, stage=3,
                           gems=(('gem_damage', 1.5), ('gem_rate_of_fire', 1.5), ('gem_armor', 5.0),
                                 ('gem_regen', 5.0), ('gem_holy', 2.0)))
     overlay = Overlay(require_game=False, require_focus=False)

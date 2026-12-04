@@ -21,6 +21,52 @@ class ScaleTests(unittest.TestCase):
         self.assertEqual(overlay._scale_for(5000), overlay.MAX_SCALE)
 
 
+class RomanTests(unittest.TestCase):
+    def test_values(self):
+        self.assertEqual([overlay._roman(n) for n in (1, 2, 3, 4, 5, 9, 10, 14, 40, 50, 99, 400, 1999)],
+                         ['I', 'II', 'III', 'IV', 'V', 'IX', 'X', 'XIV', 'XL', 'L', 'XCIX', 'CD', 'MCMXCIX'])
+
+    def test_floor_at_one(self):
+        self.assertEqual(overlay._roman(0), 'I')
+        self.assertEqual(overlay._roman(-5), 'I')
+
+
+class SpeedColorTests(unittest.TestCase):
+    def test_thresholds(self):
+        self.assertEqual(overlay._speed_color(0.5), overlay.SPEED_COLORS['below_one'])
+        self.assertEqual(overlay._speed_color(1.0), overlay.SPEED_COLORS['one'])
+        self.assertEqual(overlay._speed_color(1.25), overlay.SPEED_COLORS['below_one_five'])
+        self.assertEqual(overlay._speed_color(2.0), overlay.SPEED_COLORS['below_two_five'])
+        self.assertEqual(overlay._speed_color(3.0), overlay.SPEED_COLORS['below_four'])
+        self.assertEqual(overlay._speed_color(4.0), overlay.SPEED_COLORS['four_plus'])
+        self.assertEqual(overlay._speed_color(5.0), overlay.SPEED_COLORS['four_plus'])
+
+
+class GemValueColorTests(unittest.TestCase):
+    def test_thresholds(self):
+        self.assertEqual(overlay._gem_value_color(1.0), overlay.GEM_VALUE_COLORS['vanilla'])
+        self.assertEqual(overlay._gem_value_color(1.5), overlay.GEM_VALUE_COLORS['increased'])
+        self.assertEqual(overlay._gem_value_color(0.5), overlay.GEM_VALUE_COLORS['decreased'])
+
+
+class AssetTests(unittest.TestCase):
+    def test_icon_assets_exist(self):
+        for path in overlay.ICON_PATHS.values():
+            self.assertTrue(os.path.isfile(path), path)
+
+    def test_glow_asset_exists(self):
+        self.assertTrue(os.path.isfile(overlay.GLOW_PATH))
+
+    def test_tint_preserves_alpha(self):
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest('Pillow not installed')
+        source = Image.new('RGBA', (2, 2), (255, 255, 255, 128))
+        tinted = overlay._tint(source, '#FF0000')
+        self.assertEqual(tinted.getpixel((0, 0)), (255, 0, 0, 128))
+
+
 class FontTests(unittest.TestCase):
     def test_bundled_font_exists(self):
         self.assertTrue(os.path.isfile(overlay.FONT_PATH))

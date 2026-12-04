@@ -12,7 +12,8 @@ Keys are polled on a fast background thread, so +/- respond immediately even whi
 main loop is reading game memory.
 
 Auto-slow: the speed is reset to 1.25x when a boss appears; +/- then adjust from there and
-the previous speed is restored when the boss is gone.
+the previous speed is restored when the boss is gone. The overlay shows AUTO-SLOW: BOSS and
+the target speed while it is active.
 
 The player's base side-to-side movement speed is raised to 1.5x while the script runs.
 
@@ -256,10 +257,12 @@ def _format_stage_log(stage_number, multipliers):
         '%s: %.2fx' % (GEM_LOG_LABEL[gem_id], multipliers[gem_id]) for gem_id in multipliers))
 
 
-def _overlay_state(active, speed, auto_slow, movement, stage_number, multipliers):
+def _overlay_state(active, speed, auto_slow, auto_slow_reason, auto_slow_target, movement, stage_number, multipliers):
     """Snapshot for the overlay, built from values the loop already has."""
-    return OverlayState(active=active, speed=speed, auto_slow=auto_slow, movement=movement,
-                        stage=stage_number, gems=tuple((gem_id, multipliers[gem_id]) for gem_id in multipliers))
+    return OverlayState(active=active, speed=speed, auto_slow=auto_slow,
+                        auto_slow_reason=auto_slow_reason, auto_slow_target=auto_slow_target,
+                        movement=movement, stage=stage_number,
+                        gems=tuple((gem_id, multipliers[gem_id]) for gem_id in multipliers))
 
 
 def configs(game):
@@ -428,6 +431,7 @@ def main(argv):
                     player_speed = PlayerSpeed(live.game, code_index)
                 active = bool(state.get('in_level') and state.get('started') and state.get('state') in ACTIVE_STATES)
                 condition = False
+                reason = ''
                 if active:
                     condition, reason = _slow_condition(state)
                     speed, saved_speed, prev_condition, event = _auto_slow_step(
@@ -440,7 +444,8 @@ def main(argv):
                     elif event == 'off':
                         print('auto-slow off (safe)')
                 auto_slow = bool(condition) and abs(speed - SLOW_SPEED) <= TOLERANCE
-                snapshot = _overlay_state(active, speed, auto_slow, PLAYER_SPEED_MULT, stage_number, multipliers)
+                snapshot = _overlay_state(active, speed, auto_slow, reason if auto_slow else '',
+                                          saved_speed, PLAYER_SPEED_MULT, stage_number, multipliers)
                 if snapshot != last_snapshot:
                     overlay.publish(snapshot)
                     last_snapshot = snapshot
