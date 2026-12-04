@@ -257,11 +257,11 @@ def _format_stage_log(stage_number, multipliers):
         '%s: %.2fx' % (GEM_LOG_LABEL[gem_id], multipliers[gem_id]) for gem_id in multipliers))
 
 
-def _overlay_state(active, speed, auto_slow, auto_slow_reason, auto_slow_target, movement, stage_number, multipliers):
+def _overlay_state(active, speed, auto_slow, auto_slow_reason, auto_slow_target, stage_number, multipliers):
     """Snapshot for the overlay, built from values the loop already has."""
     return OverlayState(active=active, speed=speed, auto_slow=auto_slow,
                         auto_slow_reason=auto_slow_reason, auto_slow_target=auto_slow_target,
-                        movement=movement, stage=stage_number,
+                        stage=stage_number,
                         gems=tuple((gem_id, multipliers[gem_id]) for gem_id in multipliers))
 
 
@@ -445,7 +445,7 @@ def main(argv):
                         print('auto-slow off (safe)')
                 auto_slow = bool(condition) and abs(speed - SLOW_SPEED) <= TOLERANCE
                 snapshot = _overlay_state(active, speed, auto_slow, reason if auto_slow else '',
-                                          saved_speed, PLAYER_SPEED_MULT, stage_number, multipliers)
+                                          saved_speed, stage_number, multipliers)
                 if snapshot != last_snapshot:
                     overlay.publish(snapshot)
                     last_snapshot = snapshot

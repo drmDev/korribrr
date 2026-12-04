@@ -86,7 +86,6 @@ class OverlayState:
     auto_slow: bool = False
     auto_slow_reason: str = ''
     auto_slow_target: float = 0.0
-    movement: float = 1.0
     stage: int = 1
     gems: tuple = ()       # ((gem_id, multiplier), ...)
 
@@ -508,17 +507,15 @@ class Overlay:
         auto_w = fonts['hint'].measure('AUTO-SLOW: BOSS')
         speed_w = fonts['speed'].measure('10.00x')
         hint_w = fonts['hint'].measure('+ / -')
-        body_w = fonts['body'].measure('Movement')
-        value_w = fonts['body'].measure('10.00x')
         heading_left_w = fonts['heading'].measure('GEMS')
         heading_right_w = fonts['heading'].measure('STAGE XVIII')
         gem_label_w = max(fonts['gem'].measure(GEM_LABELS.get(gem_id, gem_id)) for gem_id, _ in gems)
         gem_value_w = fonts['gem'].measure('10.00x')
-        content_w = max(title_w + gap + auto_w, speed_w + gap + hint_w, body_w + gap + value_w,
+        content_w = max(title_w + gap + auto_w, speed_w + gap + hint_w,
                         heading_left_w + gap + heading_right_w,
                         gem_label_w + line['gem'] + gap + gem_value_w)
-        text_h = (line['title'] + line['label'] + line['speed'] + line['hint'] * 2 + line['body']
-                  + line['heading'] + len(gems) * line['gem'] + gap * 7)
+        text_h = (line['title'] + line['label'] + line['speed'] + line['hint'] * 2
+                  + line['heading'] + len(gems) * line['gem'] + gap * 6)
         frame = _frame_size()
         if frame:
             frame_w, frame_h = frame
@@ -528,6 +525,13 @@ class Overlay:
                 panel_h = int(client_h * 0.70)
                 panel_w = int(panel_h * frame_w / frame_h)
             panel_h = int(panel_h * 0.68)
+            content_h = int(text_h / 0.66)
+            if content_h < panel_h:
+                panel_h = content_h
+                panel_w = int(panel_h * frame_w / frame_h)
+                if panel_w < int(content_w / 0.66):
+                    panel_w = int(content_w / 0.66)
+                    panel_h = int(panel_w * frame_h / frame_w)
             inner_x = int(panel_w * 0.17)
             inner_top = int(panel_h * 0.22)
             inner_bottom = int(panel_h * 0.12)
@@ -579,11 +583,6 @@ class Overlay:
         items['target'] = c.create_text(center, y, text='', fill=BONE_DIM, anchor='n',
                                         font=(FONT, -sizes['hint'], 'bold'))
         y += line['hint'] + gap
-        items['movement_label'] = c.create_text(inner_x, y, text='Movement', fill=BONE_DIM, anchor='nw',
-                                                font=(FONT, -sizes['body'], 'bold'))
-        items['movement_value'] = c.create_text(right, y, text='', fill=BONE, anchor='ne',
-                                                font=(FONT, -sizes['body'], 'bold'))
-        y += line['body'] + gap
         c.create_line(inner_x, y, right, y, fill=EMBER, width=1)
         c.create_polygon(center, y - 3, center + 3, y, center, y + 3, center - 3, y,
                          fill=GOLD, outline='')
@@ -632,7 +631,6 @@ class Overlay:
         else:
             c.itemconfigure(self._items['hint'], text='+ / -')
             c.itemconfigure(self._items['target'], text='')
-        c.itemconfigure(self._items['movement_value'], text=format_multiplier(state.movement))
         c.itemconfigure(self._items['heading_right'], text='STAGE %s' % _roman(state.stage))
         values = dict(state.gems)
         for gem_id, label_id, value_id in self._items['gems']:
@@ -669,7 +667,7 @@ class Overlay:
 
 def _self_test():
     sample = OverlayState(active=True, speed=1.25, auto_slow=True, auto_slow_reason='boss',
-                          auto_slow_target=2.5, movement=1.5, stage=3,
+                          auto_slow_target=2.5, stage=3,
                           gems=(('gem_damage', 1.5), ('gem_rate_of_fire', 1.5), ('gem_armor', 5.0),
                                 ('gem_regen', 5.0), ('gem_holy', 2.0)))
     overlay = Overlay(require_game=False, require_focus=False)

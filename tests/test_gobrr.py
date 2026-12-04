@@ -121,13 +121,12 @@ class StageScalingTests(unittest.TestCase):
 
     def test_overlay_state(self):
         multipliers = {'gem_damage': 1.5, 'gem_rate_of_fire': 1.5, 'gem_armor': 5.0, 'gem_regen': 5.0, 'gem_holy': 2.0}
-        state = gobrr._overlay_state(True, 1.25, True, 'boss', 2.5, 1.5, 3, multipliers)
+        state = gobrr._overlay_state(True, 1.25, True, 'boss', 2.5, 3, multipliers)
         self.assertTrue(state.active)
         self.assertEqual(state.speed, 1.25)
         self.assertTrue(state.auto_slow)
         self.assertEqual(state.auto_slow_reason, 'boss')
         self.assertEqual(state.auto_slow_target, 2.5)
-        self.assertEqual(state.movement, 1.5)
         self.assertEqual(state.stage, 3)
         self.assertEqual(state.gems, (('gem_damage', 1.5), ('gem_rate_of_fire', 1.5), ('gem_armor', 5.0),
                                       ('gem_regen', 5.0), ('gem_holy', 2.0)))

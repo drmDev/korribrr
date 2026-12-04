@@ -78,8 +78,8 @@ With `[overlay] enabled = true` in `gobrr.ini`, a small click-through panel show
 game during a run. The title, speed label, speed value and `+ / -` hint are centered; the
 speed value is the largest element and its color tracks the effective speed (blue below 1.0x,
 ivory at 1.0x, muted gold below 1.5x, amber below 2.5x, hot orange below 4.0x, infernal red at
-4.0x+). Movement and gem values are right-aligned, the stage uses Roman numerals, and a
-divider separates Movement from Gems. Gem rows use tinted icons (crossed swords, lightning,
+4.0x+). Gem values are right-aligned, the stage uses Roman numerals, and a divider separates
+the speed section from Gems. Gem rows use tinted icons (crossed swords, lightning,
 shield, heart, sun) and gem values are muted ivory at 1.0x, bright gold above, and cool blue
 below. When a boss triggers auto-slow, the speed turns cool blue, the hint becomes
 `AUTO-SLOW: BOSS`, and a `Target: 2.50x` line shows the speed that will resume. Brief glows
