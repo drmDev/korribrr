@@ -86,12 +86,12 @@ class SpeedControlTests(unittest.TestCase):
         self.assertEqual(control.adjust(-100), gobrr.MIN_SPEED)
         self.assertEqual(control.adjust(100), gobrr.MAX_SPEED)
 
-    def test_changes_counter(self):
+    def test_set(self):
         control = gobrr.SpeedControl(1.0)
-        self.assertEqual(control.changes(), 0)
-        control.adjust(gobrr.STEP)
-        control.adjust(-gobrr.STEP)
-        self.assertEqual(control.changes(), 2)
+        self.assertEqual(control.set(2.5), 2.5)
+        self.assertEqual(control.get(), 2.5)
+        self.assertEqual(control.set(100), gobrr.MAX_SPEED)
+        self.assertEqual(control.set(0), gobrr.MIN_SPEED)
 
     def test_thread_starts_and_stops(self):
         control = gobrr.SpeedControl(1.0)

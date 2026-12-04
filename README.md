@@ -51,10 +51,9 @@ Speed is applied during normal play and boss fights; pause and selection screens
 
 ## Auto-slow
 
-The chosen speed is dropped to 1x (never below your chosen speed) when a boss appears or
-your HP falls below 40% of the highest HP seen this level, then restored when it is safe
-again. Pressing `+`/`-` at any time cancels the auto-slow and applies your new speed, so you
-are always in control.
+When a boss appears or your HP falls below 40% of the highest HP seen this level, the speed
+is reset to 1.25x. From there `+`/`-` adjust normally, and the speed stays where you leave it
+when the danger passes.
 
 ## Gem multipliers
 
