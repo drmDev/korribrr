@@ -40,8 +40,8 @@ run it builds `cache\klass_slots.json` from the game files (a few seconds). It r
 
 | Key | Action |
 |---|---|
-| `+` / `=` (also Shift+`=`) | speed up by 0.5x |
-| `-` | speed down by 0.5x |
+| `+` / `=` (also Shift+`=`) | speed up by 0.25x |
+| `-` | speed down by 0.25x |
 | Ctrl+C | quit; restores 1x speed and the stock gem values |
 
 Speed changes are printed and appended to `logs\gobrr.txt`.

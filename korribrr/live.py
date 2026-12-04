@@ -14,40 +14,40 @@ GAME_STATES = {0: 'play', 1: 'boss', 2: 'pause', 3: 'defeat', 4: 'cinematic', 5:
 class Live:
     def __init__(self, slots_cache):
         self.slots_cache = slots_cache
-        self.g = None
+        self.game = None
         self.last_scan = 0
 
     def attach(self):
-        if self.g is None:
-            self.g = Game(self.slots_cache)
-        return self.g
+        if self.game is None:
+            self.game = Game(self.slots_cache)
+        return self.game
 
-    def singleton(self, cls):
-        g = self.g
-        if time.time() - self.last_scan > 3 and cls not in g.klasses:
-            g.find_klasses()
+    def singleton(self, class_name):
+        game = self.game
+        if time.time() - self.last_scan > 3 and class_name not in game.klasses:
+            game.find_klasses()
             self.last_scan = time.time()
-        obj = g.q(g.static(cls, 'I')) if g.klass(cls) else 0
-        if obj and not g.q(obj + 0x10):
+        instance = game.read_u64(game.static(class_name, 'I')) if game.klass(class_name) else 0
+        if instance and not game.read_u64(instance + 0x10):
             return 0                     # static points to an unloaded scene (no native object)
-        if obj:
-            g.learn(obj)
-        return obj
+        if instance:
+            game.learn(instance)
+        return instance
 
     def read(self):
         """Return a dict with in_level, started and state (state is a name or None)."""
         self.attach()
-        st = dict(in_level=False, started=False, state=None)
-        sf = self.g.q(self.g.static('Data', 'saveFile'))
-        if sf:
-            self.g.learn(sf)
-            gs = self.g.ptr(sf, 'SaveFile', 'currentGameSave')
-            if gs:
-                self.g.learn(gs)
-                st['started'] = bool(self.g.num(gs, 'GameSave', 'started', 'b'))
-        mm = self.singleton('MainManager')
-        st['in_level'] = bool(mm)
-        if mm:
-            gsv = self.g.num(mm, 'MainManager', 'gameState')
-            st['state'] = GAME_STATES.get(gsv, gsv)
-        return st
+        state = dict(in_level=False, started=False, state=None)
+        save_file = self.game.read_u64(self.game.static('Data', 'saveFile'))
+        if save_file:
+            self.game.learn(save_file)
+            game_save = self.game.ptr(save_file, 'SaveFile', 'currentGameSave')
+            if game_save:
+                self.game.learn(game_save)
+                state['started'] = bool(self.game.num(game_save, 'GameSave', 'started', 'b'))
+        main_manager = self.singleton('MainManager')
+        state['in_level'] = bool(main_manager)
+        if main_manager:
+            game_state_value = self.game.num(main_manager, 'MainManager', 'gameState')
+            state['state'] = GAME_STATES.get(game_state_value, game_state_value)
+        return state

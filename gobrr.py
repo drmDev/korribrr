@@ -61,16 +61,21 @@ def _safe_console():
 
 
 def _any_down(keys):
-    return any(ctypes.windll.user32.GetAsyncKeyState(k) & 0x8000 for k in keys)
+    return any(ctypes.windll.user32.GetAsyncKeyState(key) & 0x8000 for key in keys)
 
 
 def log(text):
     try:
         os.makedirs(os.path.dirname(LOG), exist_ok=True)
-        with open(LOG, 'a', encoding='utf-8') as f:
-            f.write(time.strftime('%Y-%m-%d %H:%M:%S ') + text + '\n')
+        with open(LOG, 'a', encoding='utf-8') as file:
+            file.write(time.strftime('%Y-%m-%d %H:%M:%S ') + text + '\n')
     except OSError:
         pass
+
+
+def _report_speed(speed):
+    print('speed x%g' % speed)
+    log('speed x%g' % speed)
 
 
 def parse_speed(argv):
@@ -89,162 +94,169 @@ def parse_speed(argv):
     return value
 
 
-def configs(g):
+def configs(game):
     """{gem_id: ItemConfig ptr} from R.itemConfigByID (Dictionary<string, ItemConfig>)."""
-    d = g.q(g.static('R', 'itemConfigByID')) if g.klass('R') else 0
-    if not d:
+    dictionary = game.read_u64(game.static('R', 'itemConfigByID')) if game.klass('R') else 0
+    if not dictionary:
         return {}
-    count = g.i32(d + 0x20)
-    entries = g.q(d + 0x18)
-    data, n = g.array(entries)
-    out = {}
-    for i in range(min(count, n)):
-        e = data + i * 0x18
-        k = g.q(e + 0x08)
-        v = g.q(e + 0x10)
-        if not k or not v:
+    count = game.read_i32(dictionary + 0x20)
+    entries = game.read_u64(dictionary + 0x18)
+    data, length = game.read_array(entries)
+    result = {}
+    for index in range(min(count, length)):
+        entry = data + index * 0x18
+        key_ptr = game.read_u64(entry + 0x08)
+        value_ptr = game.read_u64(entry + 0x10)
+        if not key_ptr or not value_ptr:
             continue
-        iid = g.mstr(k)
-        if iid in STOCK:
-            out[iid] = v
-    return out
+        gem_id = game.read_string(key_ptr)
+        if gem_id in STOCK:
+            result[gem_id] = value_ptr
+    return result
 
 
-def bonuses(g, cfg):
+def bonuses(game, config_ptr):
     """[(bonus_ptr, type_name, amount_float, amount_offset)] for an ItemConfig's bonus list."""
-    g.learn(cfg)
-    arr = g.ptr(cfg, 'ItemConfig', 'bonuses')
-    data, n = g.array(arr)
-    out = []
-    for i in range(n):
-        b = g.q(data + 8 * i)
-        if not b:
+    game.learn(config_ptr)
+    bonus_array = game.ptr(config_ptr, 'ItemConfig', 'bonuses')
+    data, length = game.read_array(bonus_array)
+    result = []
+    for index in range(length):
+        bonus_ptr = game.read_u64(data + 8 * index)
+        if not bonus_ptr:
             continue
-        bc = g.learn(b)
-        out.append((b, g.num(b, bc, 'type'), g.num(b, bc, 'amount', 'f'), g.off(bc, 'amount')))
-    return out
+        bonus_class = game.learn(bonus_ptr)
+        result.append((bonus_ptr, game.num(bonus_ptr, bonus_class, 'type'),
+                       game.num(bonus_ptr, bonus_class, 'amount', 'f'),
+                       game.off(bonus_class, 'amount')))
+    return result
 
 
-def apply_gems(g, shown):
+def _iter_bonuses(game):
+    """Yield (gem_id, stock, bonus_ptr, bonus_type, amount, amount_offset) for every gem bonus."""
+    for gem_id, config_ptr in configs(game).items():
+        stock = STOCK[gem_id][1]
+        for bonus_ptr, bonus_type, amount, amount_offset in bonuses(game, config_ptr):
+            yield gem_id, stock, bonus_ptr, bonus_type, amount, amount_offset
+
+
+def apply_gems(game, shown):
     """Write mult x stock into each gem's bonus amount when it differs. Idempotent."""
-    for iid, cfg in configs(g).items():
-        _, stock = STOCK[iid]
-        target = GEM_MULT[iid] * stock
-        for b, btype, amount, off in bonuses(g, cfg):
-            if amount is None or off is None:
-                continue
-            if abs(amount - target) > TOLERANCE:
-                if abs(amount - stock) > TOLERANCE and abs(amount - target) > TOLERANCE:
-                    # neither stock nor target: a game update changed it; do not guess
-                    key = ('odd', iid)
-                    if key not in shown:
-                        print('%s bonus is %.3g (neither stock %g nor target %g): skipped'
-                              % (iid, amount, stock, target))
-                        shown[key] = True
-                    continue
-                g.pm.write_float(b + off, target)
-                key = (iid, btype)
-                if shown.get(key) != target:
-                    print('%s: %.3g -> %.3g' % (iid, amount, target))
-                    shown[key] = target
+    for gem_id, stock, bonus_ptr, bonus_type, amount, amount_offset in _iter_bonuses(game):
+        if amount is None or amount_offset is None:
+            continue
+        target = GEM_MULT[gem_id] * stock
+        if abs(amount - target) <= TOLERANCE:
+            continue
+        if abs(amount - stock) > TOLERANCE:
+            # neither stock nor target: a game update changed it; do not guess
+            key = ('odd', gem_id)
+            if key not in shown:
+                print('%s bonus is %.3g (neither stock %g nor target %g): skipped'
+                      % (gem_id, amount, stock, target))
+                shown[key] = True
+            continue
+        game.pm.write_float(bonus_ptr + amount_offset, target)
+        key = (gem_id, bonus_type)
+        if shown.get(key) != target:
+            print('%s: %.3g -> %.3g' % (gem_id, amount, target))
+            shown[key] = target
 
 
-def restore_gems(g):
-    for iid, cfg in configs(g).items():
-        _, stock = STOCK[iid]
-        for b, btype, amount, off in bonuses(g, cfg):
-            if off is not None:
-                g.pm.write_float(b + off, stock)
+def restore_gems(game):
+    for gem_id, stock, bonus_ptr, bonus_type, amount, amount_offset in _iter_bonuses(game):
+        if amount_offset is not None:
+            game.pm.write_float(bonus_ptr + amount_offset, stock)
 
 
 def main(argv):
     _safe_console()
     try:
         speed = parse_speed(argv)
-    except ValueError as ex:
-        print('error: %s' % ex, file=sys.stderr)
+    except ValueError as error:
+        print('error: %s' % error, file=sys.stderr)
         print('usage: python gobrr.py [speed]  (default %g)' % DEFAULT_SPEED, file=sys.stderr)
         return 2
 
     print('KORRIDOR gobrr: speed x%g (+/- to adjust, Ctrl+C quits)' % speed)
-    print('gems: ' + ', '.join('%s x%g' % (GEM_LABEL[i], GEM_MULT[i]) for i in GEM_MULT))
+    print('gems: ' + ', '.join('%s x%g' % (GEM_LABEL[gem_id], GEM_MULT[gem_id]) for gem_id in GEM_MULT))
     print('waiting for KORRIDOR...')
     log('start speed x%g' % speed)
 
     slots = None
-    lv = None
-    ts = None
+    live = None
+    time_scale = None
     connected = False
     plus_down = minus_down = False
-    err_shown = None
-    next_find = 0.0
-    next_gates = 0.0
+    last_error = None
+    next_find_time = 0.0
+    next_gems_time = 0.0
     shown = {}
     try:
         while True:
             plus = _any_down(VK_PLUS)
             minus = _any_down(VK_MINUS)
+            delta = 0
             if plus and not plus_down:
-                speed = min(MAX_SPEED, speed + STEP)
-                print('speed x%g' % speed)
-                log('speed x%g' % speed)
-            if minus and not minus_down:
-                speed = max(MIN_SPEED, speed - STEP)
-                print('speed x%g' % speed)
-                log('speed x%g' % speed)
+                delta = STEP
+            elif minus and not minus_down:
+                delta = -STEP
+            if delta:
+                speed = min(MAX_SPEED, max(MIN_SPEED, speed + delta))
+                _report_speed(speed)
             plus_down, minus_down = plus, minus
             try:
                 if slots is None:
                     slots = C.ensure()
-                if lv is None:
-                    lv = Live(slots)
-                st = lv.read()
+                if live is None:
+                    live = Live(slots)
+                state = live.read()
                 if not connected:
                     print('connected to KORRIDOR')
                     connected = True
-                if ts is None:
-                    ts = TimeScale(lv.g)
-                active = bool(st.get('in_level') and st.get('started') and st.get('state') in ACTIVE_STATES)
+                if time_scale is None:
+                    time_scale = TimeScale(live.game)
+                active = bool(state.get('in_level') and state.get('started') and state.get('state') in ACTIVE_STATES)
                 if active:
-                    if ts.addr is None and time.time() >= next_find:
-                        ts.find()
-                        next_find = time.time() + FIND_RETRY
-                    if ts.addr is None:
-                        if ts.err and ts.err != err_shown:
-                            print('timeScale unavailable: %s' % ts.err)
-                            err_shown = ts.err
+                    if time_scale.address is None and time.time() >= next_find_time:
+                        time_scale.find()
+                        next_find_time = time.time() + FIND_RETRY
+                    if time_scale.address is None:
+                        if time_scale.error and time_scale.error != last_error:
+                            print('timeScale unavailable: %s' % time_scale.error)
+                            last_error = time_scale.error
                     else:
-                        err_shown = None
-                        cur = ts.get()
-                        if cur is not None and abs(cur - speed) > TOLERANCE:
-                            ts.set(speed)
-                if time.time() >= next_gates:
-                    apply_gems(lv.g, shown)
-                    next_gates = time.time() + GATE_POLL
-            except Exception as ex:          # game closed / not started yet
+                        last_error = None
+                        current = time_scale.get()
+                        if current is not None and abs(current - speed) > TOLERANCE:
+                            time_scale.set(speed)
+                if time.time() >= next_gems_time:
+                    apply_gems(live.game, shown)
+                    next_gems_time = time.time() + GATE_POLL
+            except Exception as error:          # game closed / not started yet
                 if connected:
-                    print('lost connection: %s' % ex)
+                    print('lost connection: %s' % error)
                     connected = False
-                lv = None
-                ts = None
-                err_shown = None
-                next_find = 0.0
-                next_gates = 0.0
+                live = None
+                time_scale = None
+                last_error = None
+                next_find_time = 0.0
+                next_gems_time = 0.0
             time.sleep(POLL)
     except KeyboardInterrupt:
         print('stopping...')
         log('stop')
         try:
-            if lv is None:
-                lv = Live(C.ensure())
-            lv.read()
-            restore_gems(lv.g)
-            if ts is None:
-                ts = TimeScale(lv.g)
-            if ts.addr is None:
-                ts.find()
-            if ts.addr:
-                ts.set(1.0)
+            if live is None:
+                live = Live(C.ensure())
+            live.read()
+            restore_gems(live.game)
+            if time_scale is None:
+                time_scale = TimeScale(live.game)
+            if time_scale.address is None:
+                time_scale.find()
+            if time_scale.address:
+                time_scale.set(1.0)
             print('restored 1x and stock gem values')
         except Exception:
             print('game not reachable, nothing to restore')

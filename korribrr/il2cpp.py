@@ -16,57 +16,62 @@ class Meta:
     """Reads global-metadata.dat (IL2CPP v31) for method names and parameter names."""
 
     def __init__(self, path):
-        d = self.d = open(path, 'rb').read()
-        h = struct.unpack_from('<64I', d, 0)
-        self.str_off = h[6]
-        m_off, m_size = h[12], h[13]
-        self.methods = [struct.unpack_from('<IiiiiiIHHHH', d, m_off + i * 36) for i in range(m_size // 36)]
-        p_off, p_size = h[22], h[23]
-        self.params = [struct.unpack_from('<IIi', d, p_off + i * 12) for i in range(p_size // 12)]
-        f_off, f_size = h[24], h[25]
-        self.fields = [struct.unpack_from('<IiI', d, f_off + i * 12) for i in range(f_size // 12)]
-        t_off, t_size = h[40], h[41]
+        data = self.data = open(path, 'rb').read()
+        header = struct.unpack_from('<64I', data, 0)
+        self.string_offset = header[6]
+        method_offset, method_size = header[12], header[13]
+        self.methods = [struct.unpack_from('<IiiiiiIHHHH', data, method_offset + index * 36)
+                        for index in range(method_size // 36)]
+        param_offset, param_size = header[22], header[23]
+        self.params = [struct.unpack_from('<IIi', data, param_offset + index * 12)
+                       for index in range(param_size // 12)]
+        field_offset, field_size = header[24], header[25]
+        self.fields = [struct.unpack_from('<IiI', data, field_offset + index * 12)
+                       for index in range(field_size // 12)]
+        type_offset, type_size = header[40], header[41]
         self.types = []
-        for i in range(t_size // 88):
-            v = struct.unpack_from('<IIiiiiiIiiiiiiii8HII', d, t_off + i * 88)
-            self.types.append(dict(name=self.s(v[0]), ns=self.s(v[1]), fieldStart=v[8], fieldCount=v[18],
-                                   methodStart=v[9], methodCount=v[16]))
-        i_off, i_size = h[42], h[43]
+        for index in range(type_size // 88):
+            values = struct.unpack_from('<IIiiiiiIiiiiiiii8HII', data, type_offset + index * 88)
+            self.types.append(dict(name=self.string_at(values[0]), ns=self.string_at(values[1]),
+                                   fieldStart=values[8], fieldCount=values[18],
+                                   methodStart=values[9], methodCount=values[16]))
+        image_offset, image_size = header[42], header[43]
         self.images = {}
-        for i in range(i_size // 40):
-            nm, _, ts, tc = struct.unpack_from('<IiiI', d, i_off + i * 40)
-            self.images[self.s(nm)] = (ts, tc)
+        for index in range(image_size // 40):
+            name, _, type_start, type_count = struct.unpack_from('<IiiI', data, image_offset + index * 40)
+            self.images[self.string_at(name)] = (type_start, type_count)
 
-    def s(self, idx):
-        e = self.d.index(b'\0', self.str_off + idx)
-        return self.d[self.str_off + idx:e].decode('utf-8', 'replace')
+    def string_at(self, index):
+        end = self.data.index(b'\0', self.string_offset + index)
+        return self.data[self.string_offset + index:end].decode('utf-8', 'replace')
 
     def type_fields(self, image):
         """{class name: [field names]} for types of image that have no namespace (the game's own classes)."""
-        ts, tc = self.images[image]
-        out = {}
-        for t in range(ts, ts + tc):
-            ty = self.types[t]
-            if ty['ns']:
+        type_start, type_count = self.images[image]
+        result = {}
+        for type_index in range(type_start, type_start + type_count):
+            type_info = self.types[type_index]
+            if type_info['ns']:
                 continue
-            names = [self.s(self.fields[i][0]) for i in range(ty['fieldStart'], ty['fieldStart'] + ty['fieldCount'])
-                     if 0 <= i < len(self.fields)]
-            out.setdefault(ty['name'], []).extend(names)
-        return out
+            field_names = [self.string_at(self.fields[index][0])
+                           for index in range(type_info['fieldStart'], type_info['fieldStart'] + type_info['fieldCount'])
+                           if 0 <= index < len(self.fields)]
+            result.setdefault(type_info['name'], []).extend(field_names)
+        return result
 
     def image_methods(self, image):
         """name -> list of (method name, param names, token) for every type in image."""
-        ts, tc = self.images[image]
-        out = {}
-        for t in range(ts, ts + tc):
-            ty = self.types[t]
-            lst = []
-            for mi in range(ty['methodStart'], ty['methodStart'] + ty['methodCount']):
-                m = self.methods[mi]
-                pn = [self.s(self.params[m[4] + j][0]) for j in range(m[10])]
-                lst.append((self.s(m[0]), pn, m[6]))
-            out.setdefault(ty['name'], []).extend(lst)
-        return out
+        type_start, type_count = self.images[image]
+        result = {}
+        for type_index in range(type_start, type_start + type_count):
+            type_info = self.types[type_index]
+            methods = []
+            for method_index in range(type_info['methodStart'], type_info['methodStart'] + type_info['methodCount']):
+                method = self.methods[method_index]
+                param_names = [self.string_at(self.params[method[4] + index][0]) for index in range(method[10])]
+                methods.append((self.string_at(method[0]), param_names, method[6]))
+            result.setdefault(type_info['name'], []).extend(methods)
+        return result
 
 
 class Code:
@@ -75,47 +80,47 @@ class Code:
     def __init__(self, path):
         self.pe = pefile.PE(path, fast_load=True)
         self.base = self.pe.OPTIONAL_HEADER.ImageBase
-        self.img = self.pe.get_memory_mapped_image()
-        self.cs = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
-        self.cs.detail = False
+        self.image = self.pe.get_memory_mapped_image()
+        self.disassembler = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
+        self.disassembler.detail = False
 
-    def q(self, va):
-        return struct.unpack_from('<Q', self.img, va - self.base)[0]
+    def read_u64(self, virtual_address):
+        return struct.unpack_from('<Q', self.image, virtual_address - self.base)[0]
 
-    def cstr_va(self, s):
-        """VAs where the ASCII string s (null terminated) is stored."""
-        out, b, i = [], s.encode() + b'\0', -1
+    def cstring_addresses(self, text):
+        """VAs where the ASCII string text (null terminated) is stored."""
+        result, needle, index = [], text.encode() + b'\0', -1
         while True:
-            i = self.img.find(b, i + 1)
-            if i < 0:
-                return out
-            out.append(self.base + i)
+            index = self.image.find(needle, index + 1)
+            if index < 0:
+                return result
+            result.append(self.base + index)
 
     def find_module(self, image_name):
         """Il2CppCodeGenModule for an image: (methodPointerCount, methodPointers)."""
-        for sva in self.cstr_va(image_name):
-            needle = struct.pack('<Q', sva)
-            i = -1
+        for string_va in self.cstring_addresses(image_name):
+            needle = struct.pack('<Q', string_va)
+            index = -1
             while True:
-                i = self.img.find(needle, i + 1)
-                if i < 0:
+                index = self.image.find(needle, index + 1)
+                if index < 0:
                     break
-                if i % 8:
+                if index % 8:
                     continue
-                cnt, ptrs = struct.unpack_from('<QQ', self.img, i + 8)
-                if 0 < cnt < 500000 and self.base < ptrs < self.base + len(self.img):
-                    return cnt, ptrs
+                count, pointers = struct.unpack_from('<QQ', self.image, index + 8)
+                if 0 < count < 500000 and self.base < pointers < self.base + len(self.image):
+                    return count, pointers
         raise RuntimeError('module not found: ' + image_name)
 
-    def disasm(self, va, max_len=0x600):
-        off = va - self.base
-        code = self.img[off:off + max_len]
-        out = []
-        for ins in self.cs.disasm(code, va):
-            out.append(ins)
-            if ins.mnemonic in ('ret', 'int3'):
+    def disasm(self, virtual_address, max_length=0x600):
+        offset = virtual_address - self.base
+        code_bytes = self.image[offset:offset + max_length]
+        result = []
+        for instruction in self.disassembler.disasm(code_bytes, virtual_address):
+            result.append(instruction)
+            if instruction.mnemonic in ('ret', 'int3'):
                 break
-        return out
+        return result
 
 
 def build_index(image='Assembly-CSharp.dll', extra=('UnityEngine.CoreModule.dll',), game_dir=None):
@@ -123,20 +128,20 @@ def build_index(image='Assembly-CSharp.dll', extra=('UnityEngine.CoreModule.dll'
     game_dir = game_dir or find_game()
     if not game_dir:
         raise RuntimeError('KORRIDOR folder not found (start the game first)')
-    meta = Meta(os.path.join(game_dir, r'KORRIDOR_Data\il2cpp_data\Metadata\global-metadata.dat'))
+    metadata = Meta(os.path.join(game_dir, r'KORRIDOR_Data\il2cpp_data\Metadata\global-metadata.dat'))
     code = Code(os.path.join(game_dir, 'GameAssembly.dll'))
-    idx = {}
-    for img in (image,) + tuple(extra):
-        _index_image(meta, code, img, idx)
-    return meta, code, idx
+    index = {}
+    for image_name in (image,) + tuple(extra):
+        _index_image(metadata, code, image_name, index)
+    return metadata, code, index
 
 
-def _index_image(meta, code, image, idx):
-    cnt, ptrs = code.find_module(image)
-    for cls, lst in meta.image_methods(image).items():
-        for name, pn, token in lst:
-            rid = (token & 0xFFFFFF) - 1
-            if 0 <= rid < cnt:
-                va = code.q(ptrs + rid * 8)
-                if va:
-                    idx.setdefault(cls, {}).setdefault(name, (va, pn))
+def _index_image(metadata, code, image, index):
+    count, pointers = code.find_module(image)
+    for class_name, methods in metadata.image_methods(image).items():
+        for method_name, param_names, token in methods:
+            row_id = (token & 0xFFFFFF) - 1
+            if 0 <= row_id < count:
+                method_va = code.read_u64(pointers + row_id * 8)
+                if method_va:
+                    index.setdefault(class_name, {}).setdefault(method_name, (method_va, param_names))
