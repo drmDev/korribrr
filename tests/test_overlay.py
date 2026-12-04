@@ -20,6 +20,15 @@ class ScaleTests(unittest.TestCase):
         self.assertEqual(overlay._scale_for(5000), overlay.MAX_SCALE)
 
 
+class PaletteTests(unittest.TestCase):
+    def test_every_gem_has_a_color(self):
+        self.assertEqual(set(overlay.GEM_COLORS), set(overlay.GEM_ORDER))
+
+    def test_width_capped(self):
+        self.assertEqual(overlay._panel_width(1000, 20, 1920), 480)
+        self.assertEqual(overlay._panel_width(100, 20, 1920), 140)
+
+
 class GeometryTests(unittest.TestCase):
     def test_default_position(self):
         x, y = overlay._panel_geometry(1920, 1080, 300, 200)

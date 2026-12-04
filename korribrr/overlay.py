@@ -4,12 +4,15 @@ Render-only. It knows nothing about game memory or the gameplay loop; the caller
 immutable OverlayState and it draws that. Tk lives on its own daemon thread, so the gameplay
 loop never blocks on window work.
 
+The look is an infernal dungeon plaque: blackened stone, iron framing, ember glow, bone text
+and a large gold speed value. Everything is drawn with Tk canvas primitives, so there are no
+image assets or extra dependencies.
+
 Run the self-test (shows a sample panel for a few seconds):
     python -m korribrr.overlay
 """
 import ctypes
 import ctypes.wintypes as wt
-import math
 import threading
 from dataclasses import dataclass
 
@@ -17,22 +20,31 @@ user32 = ctypes.windll.user32
 
 GWL_EXSTYLE = -20
 WS_EX_LAYERED, WS_EX_TRANSPARENT, WS_EX_TOOLWINDOW, WS_EX_NOACTIVATE = 0x80000, 0x20, 0x80, 0x08000000
-SW_HIDE, SW_SHOWNOACTIVATE = 0, 4
 
 KEY = '#010101'            # transparent color key (corners and gaps)
-PANEL = '#14141a'
-TEXT = '#f2f2f5'
-DIM = '#9a9aa6'
+STONE = '#0d0c0b'
+STONE_GRAIN = '#1a1714'
+IRON = '#2a2622'
+IRON_LIGHT = '#4a443c'
+IRON_HIGHLIGHT = '#6a6258'
+EMBER_GLOW = '#3a1a10'
+EMBER = '#6a2414'
+EMBER_BRIGHT = '#c0502a'
+GOLD = '#e8a33a'
+BONE = '#d8cfc0'
+BONE_DIM = '#8a8074'
+SHADOW = '#1a0e08'
 PANEL_ALPHA = 0.85
 REFERENCE_HEIGHT = 1017.0
 MIN_SCALE, MAX_SCALE = 0.6, 2.0
 TICK_MS = 33
+FONT = 'Georgia'
 
 GEM_ORDER = ('gem_damage', 'gem_reload', 'gem_armor', 'gem_regen', 'gem_holy')
 GEM_LABELS = {'gem_damage': 'Damage', 'gem_reload': 'Reload', 'gem_armor': 'Armor',
               'gem_regen': 'Regen', 'gem_holy': 'Holy'}
-GEM_COLORS = {'gem_damage': '#ff6b6b', 'gem_reload': '#ffcc66', 'gem_armor': '#7fe3ff',
-              'gem_regen': '#7bd88f', 'gem_holy': '#c9a0ff'}
+GEM_COLORS = {'gem_damage': '#d84a2a', 'gem_reload': '#e06a30', 'gem_armor': '#6a8aa8',
+              'gem_regen': '#6a9a5a', 'gem_holy': '#d8c070'}
 
 
 @dataclass(frozen=True)
@@ -60,6 +72,11 @@ def _scale_for(height):
 def _panel_geometry(client_w, client_h, panel_w, panel_h, left=0.15, top=0.40):
     """Top-left of the panel as fractions of the client area."""
     return int(client_w * left), int(client_h * top)
+
+
+def _panel_width(content_w, inner, client_w):
+    """Panel width: content plus padding, capped at 25% of the client width."""
+    return min(content_w + inner * 2, int(client_w * 0.25))
 
 
 def _set_dpi_awareness():
@@ -206,17 +223,52 @@ class Overlay:
         self._show()
 
     # ------------------------------------------------------------------ drawing
+    def _draw_frame(self, panel_w, panel_h, scale, pad):
+        """Blackened stone plaque with iron framing, ember glow, rivets and corner spikes."""
+        c = self._canvas
+        radius = max(5, int(9 * scale))
+
+        def plaque(inset, **kw):
+            r = max(2, radius - inset)
+            return c.create_polygon(
+                inset + r, inset, panel_w - inset - r, inset, panel_w - inset, inset + r,
+                panel_w - inset, panel_h - inset - r, panel_w - inset - r, panel_h - inset,
+                inset + r, panel_h - inset, inset, panel_h - inset - r, inset, inset + r,
+                smooth=True, **kw)
+
+        plaque(0, fill=STONE, outline='')
+        plaque(0, fill=STONE_GRAIN, outline='', stipple='gray12')
+        plaque(max(2, int(3 * scale)), fill='', outline=EMBER_GLOW, width=max(2, int(3 * scale)))
+        plaque(max(4, int(5 * scale)), fill='', outline=EMBER, width=1)
+        plaque(0, fill='', outline=IRON, width=max(1, int(2 * scale)))
+        c.create_line(pad + radius, 1, panel_w - pad - radius, 1, fill=IRON_HIGHLIGHT, width=1)
+
+        spike = max(5, int(9 * scale))
+        for points in ((0, 0, spike, 0, 0, spike), (panel_w, 0, panel_w - spike, 0, panel_w, spike),
+                       (0, panel_h, spike, panel_h, 0, panel_h - spike),
+                       (panel_w, panel_h, panel_w - spike, panel_h, panel_w, panel_h - spike)):
+            c.create_polygon(*points, fill=IRON, outline=EMBER, width=1)
+
+        rivet = max(2, int(3 * scale))
+        for cx, cy in ((pad + 4, pad + 4), (panel_w - pad - 4, pad + 4),
+                       (pad + 4, panel_h - pad - 4), (panel_w - pad - 4, panel_h - pad - 4)):
+            c.create_oval(cx - rivet, cy - rivet, cx + rivet, cy + rivet,
+                          fill=IRON_LIGHT, outline=IRON_HIGHLIGHT, width=1)
+
     def _relayout(self, client_w, client_h, state):
         import tkinter.font as tkfont
         c = self._canvas
         c.delete('all')
         scale = _scale_for(client_h)
-        pad = max(6, int(12 * scale))
+        pad = max(8, int(12 * scale))
+        inner = pad + max(6, int(10 * scale))
         gap = max(4, int(8 * scale))
-        sizes = dict(title=max(8, int(10 * scale)), speed=max(16, int(28 * scale)),
-                     hint=max(7, int(9 * scale)), body=max(9, int(12 * scale)),
-                     heading=max(8, int(10 * scale)), gem=max(9, int(12 * scale)))
-        fonts = {name: tkfont.Font(root=self._root, family='Segoe UI', size=-size, weight='bold')
+        dot = max(2, int(3 * scale))
+        sizes = dict(title=max(9, int(12 * scale)), speed=max(24, int(40 * scale)),
+                     label=max(7, int(9 * scale)), hint=max(7, int(9 * scale)),
+                     body=max(9, int(12 * scale)), heading=max(8, int(10 * scale)),
+                     gem=max(9, int(12 * scale)))
+        fonts = {name: tkfont.Font(root=self._root, family=FONT, size=-size, weight='bold')
                  for name, size in sizes.items()}
         line = {name: fonts[name].metrics('linespace') for name in fonts}
         gems = state.gems or tuple((gem_id, 1.0) for gem_id in GEM_ORDER)
@@ -232,55 +284,65 @@ class Overlay:
         gem_label_w = max(fonts['gem'].measure(GEM_LABELS.get(gem_id, gem_id)) for gem_id, _ in gems)
         gem_value_w = fonts['gem'].measure('10.00x')
         content_w = max(title_w + gap + auto_w, speed_w + gap + hint_w, body_w + gap + value_w,
-                        heading_left_w + gap + heading_right_w, gem_label_w + gap + gem_value_w)
-        panel_w = min(content_w + pad * 2, int(client_w * 0.25))
-        panel_h = (pad * 2 + line['title'] + line['speed'] + line['body'] + line['heading']
-                   + len(gems) * line['gem'] + gap * 4)
+                        heading_left_w + gap + heading_right_w,
+                        gem_label_w + dot * 2 + gap + gem_value_w)
+        panel_w = _panel_width(content_w, inner, client_w)
+        panel_h = (pad * 2 + line['title'] + line['label'] + line['speed'] + line['body']
+                   + line['heading'] + len(gems) * line['gem'] + gap * 5)
         x, y = _panel_geometry(client_w, client_h, panel_w, panel_h, self._left, self._top)
         self._win.geometry('%dx%d+%d+%d' % (panel_w, panel_h, x, y))
+        self._draw_frame(panel_w, panel_h, scale, pad)
 
-        radius = max(4, int(8 * scale))
-        c.create_polygon(pad + radius, 0, panel_w - pad - radius, 0, panel_w, radius, panel_w,
-                         panel_h - radius, panel_w - pad - radius, panel_h, pad + radius, panel_h, 0,
-                         panel_h - radius, 0, radius, fill=PANEL, outline='', smooth=True)
-
-        right = panel_w - pad
+        right = panel_w - inner
         y = pad
         items = {}
-        items['title'] = c.create_text(pad, y, text='KORRIBRR', fill=TEXT, anchor='nw',
-                                       font=('Segoe UI', -sizes['title'], 'bold'))
-        items['auto'] = c.create_text(right, y, text='', fill=DIM, anchor='ne',
-                                      font=('Segoe UI', -sizes['hint'], 'bold'))
+        items['title'] = c.create_text(inner, y, text='KORRIBRR', fill=BONE, anchor='nw',
+                                       font=(FONT, -sizes['title'], 'bold'))
+        items['auto'] = c.create_text(right, y, text='', fill=EMBER_BRIGHT, anchor='ne',
+                                      font=(FONT, -sizes['hint'], 'bold'))
         y += line['title'] + gap
-        items['speed'] = c.create_text(pad, y, text='', fill=TEXT, anchor='nw',
-                                       font=('Segoe UI', -sizes['speed'], 'bold'))
-        items['hint'] = c.create_text(right, y + line['speed'] - line['hint'], text='+ / -', fill=DIM,
-                                      anchor='ne', font=('Segoe UI', -sizes['hint'], 'bold'))
+        c.create_line(inner, y, right, y, fill=EMBER, width=1)
+        c.create_polygon(panel_w / 2, y - 3, panel_w / 2 + 3, y, panel_w / 2, y + 3, panel_w / 2 - 3, y,
+                         fill=GOLD, outline='')
+        y += gap
+        items['speed_label'] = c.create_text(inner, y, text='SPEED', fill=BONE_DIM, anchor='nw',
+                                             font=(FONT, -sizes['label'], 'bold'))
+        y += line['label']
+        items['speed_shadow'] = c.create_text(inner + 2, y + 2, text='', fill=SHADOW, anchor='nw',
+                                              font=(FONT, -sizes['speed'], 'bold'))
+        items['speed'] = c.create_text(inner, y, text='', fill=GOLD, anchor='nw',
+                                       font=(FONT, -sizes['speed'], 'bold'))
+        items['hint'] = c.create_text(right, y + line['speed'] - line['hint'], text='+ / -', fill=BONE_DIM,
+                                      anchor='ne', font=(FONT, -sizes['hint'], 'bold'))
         y += line['speed'] + gap
-        items['movement_label'] = c.create_text(pad, y, text='Movement', fill=DIM, anchor='nw',
-                                                font=('Segoe UI', -sizes['body'], 'bold'))
-        items['movement_value'] = c.create_text(right, y, text='', fill=TEXT, anchor='ne',
-                                                font=('Segoe UI', -sizes['body'], 'bold'))
+        items['movement_label'] = c.create_text(inner, y, text='Movement', fill=BONE_DIM, anchor='nw',
+                                                font=(FONT, -sizes['body'], 'bold'))
+        items['movement_value'] = c.create_text(right, y, text='', fill=BONE, anchor='ne',
+                                                font=(FONT, -sizes['body'], 'bold'))
         y += line['body'] + gap
-        items['heading_left'] = c.create_text(pad, y, text='GEMS', fill=DIM, anchor='nw',
-                                              font=('Segoe UI', -sizes['heading'], 'bold'))
-        items['heading_right'] = c.create_text(right, y, text='', fill=DIM, anchor='ne',
-                                               font=('Segoe UI', -sizes['heading'], 'bold'))
+        items['heading_left'] = c.create_text(inner, y, text='GEMS', fill=BONE_DIM, anchor='nw',
+                                              font=(FONT, -sizes['heading'], 'bold'))
+        items['heading_right'] = c.create_text(right, y, text='', fill=GOLD, anchor='ne',
+                                               font=(FONT, -sizes['heading'], 'bold'))
         y += line['heading'] + gap
         items['gems'] = []
         for gem_id, _ in gems:
-            label = c.create_text(pad, y, text=GEM_LABELS.get(gem_id, gem_id),
-                                  fill=GEM_COLORS.get(gem_id, TEXT), anchor='nw',
-                                  font=('Segoe UI', -sizes['gem'], 'bold'))
-            value = c.create_text(right, y, text='', fill=TEXT, anchor='ne',
-                                  font=('Segoe UI', -sizes['gem'], 'bold'))
+            color = GEM_COLORS.get(gem_id, BONE)
+            c.create_oval(inner, y + line['gem'] / 2 - dot, inner + dot * 2, y + line['gem'] / 2 + dot,
+                          fill=color, outline='')
+            label = c.create_text(inner + dot * 2 + gap, y, text=GEM_LABELS.get(gem_id, gem_id),
+                                  fill=color, anchor='nw', font=(FONT, -sizes['gem'], 'bold'))
+            value = c.create_text(right, y, text='', fill=BONE, anchor='ne',
+                                  font=(FONT, -sizes['gem'], 'bold'))
             items['gems'].append((gem_id, label, value))
             y += line['gem']
         self._items = items
 
     def _apply(self, state):
         c = self._canvas
-        c.itemconfigure(self._items['speed'], text=format_multiplier(state.speed))
+        speed = format_multiplier(state.speed)
+        c.itemconfigure(self._items['speed'], text=speed)
+        c.itemconfigure(self._items['speed_shadow'], text=speed)
         c.itemconfigure(self._items['auto'], text='auto-slow' if state.auto_slow else '')
         c.itemconfigure(self._items['movement_value'], text=format_multiplier(state.movement))
         c.itemconfigure(self._items['heading_right'], text='STAGE %d' % state.stage)
