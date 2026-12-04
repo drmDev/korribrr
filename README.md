@@ -51,14 +51,10 @@ Speed is applied during normal play and boss fights; pause and selection screens
 
 ## Auto-slow
 
-The chosen speed is temporarily dropped to 1x (never below your chosen speed) at risky
-moments, then restored when it is safe again:
-
-* a boss is on screen (`MainManager.currentBoss`),
-* you are close to the boss (`currentSegment` within 2 of the boss segment),
-* your HP falls below 40% of the highest HP seen this level.
-
-These are the same detections the upstream dev tools used for their fast-forward key.
+The chosen speed is dropped to 1x (never below your chosen speed) when a boss appears or
+your HP falls below 40% of the highest HP seen this level, then restored when it is safe
+again. Pressing `+`/`-` at any time cancels the auto-slow and applies your new speed, so you
+are always in control.
 
 ## Gem multipliers
 

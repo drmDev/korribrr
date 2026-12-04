@@ -11,8 +11,8 @@ Ctrl+C restores normal speed and the stock gem values.
 Keys are polled on a fast background thread, so +/- respond immediately even while the
 main loop is reading game memory.
 
-Auto-slow: the chosen speed is dropped to normal near a boss, during a boss fight and at
-low HP, then restored when it is safe again (same detections as the upstream dev tools).
+Auto-slow: the chosen speed is dropped to normal when a boss appears or at low HP, then
+restored when it is safe again. Pressing +/- cancels it and applies your new speed.
 
 Speed changes are printed and appended to logs/gobrr.txt.
 
@@ -44,11 +44,9 @@ VK_PLUS = (0xBB, 0x6B)     # OEM = (also Shift+= for +) and numpad +
 VK_MINUS = (0xBD, 0x6D)    # OEM - and numpad -
 ACTIVE_STATES = ('play', 'boss')
 
-# Auto-slow detections, mirroring the upstream dev tools.
+# Auto-slow: drop to normal speed when a boss appears or HP gets low.
 AUTO_SLOW = True
 SLOW_SPEED = 1.0
-BOSS_SEGMENT = 31
-NEAR_BOSS_MARGIN = 2
 LOW_HP_FRACTION = 0.4
 
 # Stock values from KORRIDOR's own gem ItemConfigs (BonusType name -> stock amount).
@@ -99,6 +97,7 @@ class SpeedControl:
     def __init__(self, speed):
         self._lock = threading.Lock()
         self._speed = speed
+        self._changes = 0
         self._stop = threading.Event()
         self._thread = None
 
@@ -106,9 +105,14 @@ class SpeedControl:
         with self._lock:
             return self._speed
 
+    def changes(self):
+        with self._lock:
+            return self._changes
+
     def adjust(self, delta):
         with self._lock:
             self._speed = min(MAX_SPEED, max(MIN_SPEED, self._speed + delta))
+            self._changes += 1
             return self._speed
 
     def start(self):
@@ -160,21 +164,16 @@ def _update_hp_peak(hp_peak, state):
     return 0.0
 
 
-def _target_speed(speed, state, hp_peak):
-    """Return (target, slow, reason). Auto-slow drops to normal near/during bosses and at low HP."""
+def _slow_condition(state, hp_peak):
+    """Return (condition, reason) for auto-slow: a boss is present or HP is low."""
     if not AUTO_SLOW:
-        return speed, False, 'safe'
+        return False, 'safe'
+    if state.get('boss') or state.get('state') == 'boss':
+        return True, 'boss'
     hp = state.get('hp') or 0.0
-    segment = state.get('segment')
-    near_boss = segment is not None and segment >= BOSS_SEGMENT - NEAR_BOSS_MARGIN
-    low_hp = bool(hp_peak) and hp < LOW_HP_FRACTION * hp_peak
-    if state.get('boss'):
-        return min(speed, SLOW_SPEED), True, 'boss'
-    if near_boss:
-        return min(speed, SLOW_SPEED), True, 'near boss'
-    if low_hp:
-        return min(speed, SLOW_SPEED), True, 'low HP'
-    return speed, False, 'safe'
+    if hp_peak and hp < LOW_HP_FRACTION * hp_peak:
+        return True, 'low HP'
+    return False, 'safe'
 
 
 def configs(game):
@@ -278,10 +277,15 @@ def main(argv):
     next_gems_time = 0.0
     shown = {}
     hp_peak = 0.0
-    was_slow = False
+    auto_slow = False
+    prev_condition = False
+    last_changes = control.changes()
     try:
         while True:
             speed = control.get()
+            changes = control.changes()
+            manual = changes != last_changes
+            last_changes = changes
             try:
                 if slots is None:
                     slots = C.ensure()
@@ -296,10 +300,20 @@ def main(argv):
                 active = bool(state.get('in_level') and state.get('started') and state.get('state') in ACTIVE_STATES)
                 if active:
                     hp_peak = _update_hp_peak(hp_peak, state)
-                    target, slow, reason = _target_speed(speed, state, hp_peak)
-                    if slow != was_slow:
-                        print('auto-slow %s (%s)' % ('on' if slow else 'off', reason))
-                        was_slow = slow
+                    condition, reason = _slow_condition(state, hp_peak)
+                    if condition and not prev_condition:
+                        auto_slow = True
+                        print('auto-slow on (%s)' % reason)
+                    elif not condition and prev_condition:
+                        if auto_slow:
+                            print('auto-slow off (safe)')
+                        auto_slow = False
+                    prev_condition = condition
+                if manual and auto_slow:
+                    auto_slow = False
+                    print('auto-slow off (manual)')
+                if active:
+                    target = min(speed, SLOW_SPEED) if auto_slow else speed
                     if time_scale.address is None and time.time() >= next_find_time:
                         time_scale.find()
                         next_find_time = time.time() + FIND_RETRY
@@ -312,8 +326,6 @@ def main(argv):
                         current = time_scale.get()
                         if current is not None and abs(current - target) > TOLERANCE:
                             time_scale.set(target)
-                else:
-                    was_slow = False
                 if time.time() >= next_gems_time:
                     apply_gems(live.game, shown)
                     next_gems_time = time.time() + GATE_POLL
@@ -327,7 +339,8 @@ def main(argv):
                 next_find_time = 0.0
                 next_gems_time = 0.0
                 hp_peak = 0.0
-                was_slow = False
+                auto_slow = False
+                prev_condition = False
             time.sleep(POLL)
     except KeyboardInterrupt:
         print('stopping...')
