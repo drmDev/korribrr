@@ -78,6 +78,15 @@ The target is always multiplier x stock, so restarting the script never compound
 * **"timeScale unavailable: icall not resolved"**: pause and unpause the game once.
 * **Antivirus flags the script**: it reads and writes another program's memory. Use it only if you accept that.
 
+## Tests
+
+The pure logic and the mockable memory paths are covered by `unittest` tests (no game
+process needed):
+
+```
+python -m unittest discover -s tests -v
+```
+
 ## Files
 
 * `gobrr.py`: the script.
