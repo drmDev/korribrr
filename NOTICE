@@ -1,0 +1,23 @@
+NOTICE
+
+This project is a fork of linygany1/korridor-helper:
+https://github.com/linygany1/korridor-helper
+
+The upstream repository, as cloned, does NOT include a license file, and its README
+does not state one. Without an explicit license, the upstream code is not clearly
+licensed for reuse or redistribution.
+
+The following modules were derived from upstream and trimmed for this project:
+  korribrr/gamepath.py   <- tools/gamepath.py
+  korribrr/il2cpp.py     <- tools/il2cpp_code.py (lookup parts only)
+  korribrr/timescale.py  <- tools/dev/timescale.py
+  korribrr/memory.py     <- tools/memreader.py (read-only reads and field lookup)
+  korribrr/live.py       <- tools/live.py (in_level / started / state only)
+  korribrr/cache.py      <- tools/memreader.py build_slot_cache, tools/update_data.py
+
+Status: permission from the upstream author is being sought. Until a license is granted
+by the upstream author, the derived code should be considered the upstream author's work
+and used only as the upstream repository allows. If the author objects, the derived
+files will be removed or rewritten.
+
+The gobrr.py script (speed and gem multipliers) is original to this fork.
