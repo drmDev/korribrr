@@ -15,6 +15,10 @@ Auto-slow: the speed is reset to 1.25x when a boss appears; +/- then adjust from
 the previous speed is restored when the boss is gone. The overlay shows AUTO-SLOW: BOSS and
 the target speed while it is active.
 
+Low health alert: when health drops below the [low_health_alert] threshold (against the highest
+HP seen this run) a MOVE! / LOW HEALTH warning shows and a heartbeat plays once. It rearms only
+after health recovers, independent of auto-slow.
+
 The player's base side-to-side movement speed is raised to 1.5x while the script runs.
 
 With [overlay] enabled in gobrr.ini, a small click-through panel shows the live values.
@@ -37,6 +41,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG = os.path.join(HERE, 'gobrr.ini')
 sys.path.insert(0, HERE)
 from korribrr import cache as C  # noqa: E402
+from korribrr.alert import DEFAULTS as ALERT_DEFAULTS  # noqa: E402
+from korribrr.alert import LowHealthAlert, play_sound, validate_settings  # noqa: E402
 from korribrr.live import Live  # noqa: E402
 from korribrr.overlay import INACTIVE, NullOverlay, Overlay, OverlayState  # noqa: E402
 from korribrr.player import PlayerSpeed  # noqa: E402
@@ -99,6 +105,10 @@ def load_config(path=CONFIG):
         except (configparser.Error, ValueError):
             return default
 
+    threshold, recovery, duration, alert_warning = validate_settings(
+        number('low_health_alert', 'threshold', ALERT_DEFAULTS['threshold']),
+        number('low_health_alert', 'recovery_threshold', ALERT_DEFAULTS['recovery_threshold']),
+        number('low_health_alert', 'duration', ALERT_DEFAULTS['duration']))
     return dict(
         default_speed=number('speed', 'default', DEFAULT_SPEED),
         step=number('speed', 'step', STEP),
@@ -113,6 +123,12 @@ def load_config(path=CONFIG):
         overlay_enabled=flag('overlay', 'enabled', False),
         overlay_left=number('overlay', 'left', 0.15),
         overlay_top=number('overlay', 'top', 0.40),
+        alert_enabled=flag('low_health_alert', 'enabled', ALERT_DEFAULTS['enabled']),
+        alert_threshold=threshold,
+        alert_recovery=recovery,
+        alert_duration=duration,
+        alert_sound=flag('low_health_alert', 'sound', ALERT_DEFAULTS['sound']),
+        alert_warning=alert_warning,
     )
 
 
@@ -363,11 +379,19 @@ def main(argv):
     print('KORRIDOR gobrr: speed x%g (+/- to adjust, Ctrl+C quits)' % speed)
     print('gems: ' + ', '.join('%s x%g (+%g/stage)' % (GEM_LABEL[gem_id], GEM_MULT[gem_id], config['gem_increment'][gem_id])
                                for gem_id in GEM_MULT))
+    if config['alert_warning']:
+        print(config['alert_warning'])
+    if config['alert_enabled']:
+        print('low health alert: below %g%% of peak HP (rearms at %g%%), %gs%s' % (
+            config['alert_threshold'] * 100, config['alert_recovery'] * 100, config['alert_duration'],
+            '' if config['alert_sound'] else ', silent'))
     print('waiting for KORRIDOR...')
     log('start speed x%g' % speed)
 
     overlay = (Overlay(left=config['overlay_left'], top=config['overlay_top'])
                if config['overlay_enabled'] else NullOverlay())
+    low_health = LowHealthAlert(config['alert_threshold'], config['alert_recovery'])
+    alert_clear_sent = True
     overlay.start()
     control = SpeedControl(speed)
     control.start()
@@ -430,6 +454,20 @@ def main(argv):
                 if player_speed is None:
                     player_speed = PlayerSpeed(live.game, code_index)
                 active = bool(state.get('in_level') and state.get('started') and state.get('state') in ACTIVE_STATES)
+                if config['alert_enabled']:
+                    if low_health.update(state, active):
+                        message = 'low health alert: %.0f / %.0f HP' % (state.get('hp') or 0.0, low_health.peak)
+                        print(message)
+                        log(message)
+                        if config['alert_sound']:
+                            play_sound()
+                        overlay.alert(config['alert_duration'])
+                    if low_health.should_clear(state):
+                        if not alert_clear_sent:
+                            overlay.clear_alert()
+                            alert_clear_sent = True
+                    else:
+                        alert_clear_sent = False
                 condition = False
                 reason = ''
                 if active:
@@ -487,6 +525,9 @@ def main(argv):
                 last_stage = None
                 overlay.publish(INACTIVE)
                 last_snapshot = INACTIVE
+                low_health.reset()
+                overlay.clear_alert()
+                alert_clear_sent = True
             time.sleep(POLL)
     except KeyboardInterrupt:
         print('stopping...')

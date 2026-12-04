@@ -67,6 +67,32 @@ When a boss appears, the speed is reset to 1.25x. `+`/`-` still adjust normally 
 fight, and when the boss is gone the speed returns to what you had before the fight (or to
 your last adjustment during it).
 
+## Low health alert
+
+When your health drops below 50% of the highest HP seen this run, a large `MOVE!` /
+`LOW HEALTH` warning appears at the top-center of the game window (outlined text over a soft
+red glow, a quick two-beat pulse, then a fade over about 2 seconds) and a heartbeat sound
+plays once. The alert then stays quiet until your health recovers to 60%, so hovering around
+50% does not repeat it. It only triggers during play and boss fights, is cleared when you die
+or the run ends, resets on a new run, and works regardless of auto-slow. The duration is real
+time, so game speed does not change it.
+
+```ini
+[low_health_alert]
+enabled = true
+threshold = 0.5
+recovery_threshold = 0.6
+duration = 2.0
+sound = true
+```
+
+`threshold` and `recovery_threshold` are health fractions (0 < threshold < recovery_threshold
+<= 1) and `duration` must be positive; invalid values fall back to the defaults with a warning.
+Maximum health is not readable from the save, so it is measured as the highest HP observed
+this run: start the script before taking damage for the most accurate percentage. The sound
+plays even if the overlay is disabled, but the visual warning needs `[overlay] enabled = true`
+(the `v` key only toggles the panel, not the warning).
+
 ## Movement speed
 
 The player's base side-to-side speed (`PlayerSettings.baseSpeed`) is raised to 1.5x while
@@ -134,8 +160,8 @@ python -m unittest discover -s tests -v
 * `gobrr.bat`: double-click launcher (finds Python 3, installs requirements, runs the script).
 * `gobrr.ini`: editable settings (speed, movement, gem multipliers).
 * `gobrr.py`: the script.
-* `korribrr/`: support package (`gamepath`, `il2cpp`, `timescale`, `memory`, `live`, `player`, `cache`, `overlay`).
-* `assets/`: bundled font, panel frame, gem icons and glow.
+* `korribrr/`: support package (`gamepath`, `il2cpp`, `timescale`, `memory`, `live`, `player`, `cache`, `overlay`, `alert`, `alert_window`).
+* `assets/`: bundled font, panel frame, gem icons, glow and the heartbeat warning sound.
 * `tools/`: `make_overlay_assets.py` regenerates the icons and glow.
 * `tests/`: `unittest` suite and `run_tests.bat`.
 * `cache/`: generated, ignored by git.

@@ -76,6 +76,43 @@ class ConfigTests(unittest.TestCase):
             config = gobrr.load_config(path)
         self.assertEqual(config['default_speed'], gobrr.DEFAULT_SPEED)
 
+    def test_low_health_alert_defaults(self):
+        config = gobrr.load_config(os.path.join(tempfile.gettempdir(), 'no-such-gobrr.ini'))
+        self.assertTrue(config['alert_enabled'])
+        self.assertEqual(config['alert_threshold'], 0.5)
+        self.assertEqual(config['alert_recovery'], 0.6)
+        self.assertEqual(config['alert_duration'], 2.0)
+        self.assertTrue(config['alert_sound'])
+        self.assertIsNone(config['alert_warning'])
+
+    def _load_text(self, text):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, 'gobrr.ini')
+            with open(path, 'w', encoding='utf-8') as file:
+                file.write(text)
+            return gobrr.load_config(path)
+
+    def test_low_health_alert_overrides(self):
+        config = self._load_text('[low_health_alert]\nenabled = false\nthreshold = 0.3\n'
+                                 'recovery_threshold = 0.8\nduration = 3.5\nsound = false\n')
+        self.assertFalse(config['alert_enabled'])
+        self.assertEqual(config['alert_threshold'], 0.3)
+        self.assertEqual(config['alert_recovery'], 0.8)
+        self.assertEqual(config['alert_duration'], 3.5)
+        self.assertFalse(config['alert_sound'])
+        self.assertIsNone(config['alert_warning'])
+
+    def test_low_health_alert_recovery_must_exceed_threshold(self):
+        config = self._load_text('[low_health_alert]\nthreshold = 0.6\nrecovery_threshold = 0.5\n')
+        self.assertEqual((config['alert_threshold'], config['alert_recovery']), (0.5, 0.6))
+        self.assertIn('using defaults', config['alert_warning'])
+
+    def test_low_health_alert_invalid_values_fall_back(self):
+        config = self._load_text('[low_health_alert]\nthreshold = high\nduration = 0\n')
+        self.assertEqual(config['alert_threshold'], 0.5)
+        self.assertEqual(config['alert_duration'], 2.0)
+        self.assertIsNotNone(config['alert_warning'])
+
     def test_overlay_defaults_off(self):
         config = gobrr.load_config(os.path.join(tempfile.gettempdir(), 'no-such-gobrr.ini'))
         self.assertFalse(config['overlay_enabled'])

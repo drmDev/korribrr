@@ -19,6 +19,9 @@ import threading
 import time
 from dataclasses import dataclass
 
+from .alert import alert_alpha
+from .alert_window import AlertWindow
+
 user32 = ctypes.windll.user32
 
 GWL_EXSTYLE = -20
@@ -215,6 +218,12 @@ class NullOverlay:
     def publish(self, state):
         pass
 
+    def alert(self, duration):
+        pass
+
+    def clear_alert(self):
+        pass
+
     def stop(self):
         pass
 
@@ -250,6 +259,10 @@ class Overlay:
         self._last_speed = None
         self._last_stage = None
         self._last_auto_slow = False
+        self._alert_window = None
+        self._alert_cmds = []
+        self._alert_started = None
+        self._alert_duration = 0.0
         self._error = None
 
     # ------------------------------------------------------------------ public
@@ -260,6 +273,16 @@ class Overlay:
     def publish(self, state):
         with self._lock:
             self._latest = state
+
+    def alert(self, duration):
+        """Show the low health warning for `duration` real-time seconds (restarts a running one)."""
+        with self._lock:
+            self._alert_cmds.append(('start', duration))
+
+    def clear_alert(self):
+        """Remove any visible low health warning right away."""
+        with self._lock:
+            self._alert_cmds.append(('clear',))
 
     def stop(self):
         self._stop.set()
@@ -291,12 +314,17 @@ class Overlay:
             user32.SetWindowLongW(self._hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED | WS_EX_TRANSPARENT
                                   | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
             self._win.withdraw()
+            self._alert_window = AlertWindow(FONT_PATH, GLOW_PATH)
+            self._alert_window.create()
             self._root.after(0, self._tick)
             self._root.mainloop()
         except Exception as error:
             self._error = error
             print('overlay disabled: %s' % error, flush=True)
         finally:
+            if self._alert_window is not None:
+                self._alert_window.destroy()
+                self._alert_window = None
             root, self._root = self._root, None
             self._win = None
             self._canvas = None
@@ -357,16 +385,42 @@ class Overlay:
             self._enabled = not self._enabled
         self._v_down = down
 
+    def _step_alert(self, rect, state, commands):
+        """Drive the low health warning: independent of the panel and of the v toggle."""
+        for command in commands:
+            if command[0] == 'start':
+                self._alert_started = time.monotonic()
+                self._alert_duration = command[1]
+            else:
+                self._alert_started = None
+        window = self._alert_window
+        if window is None or window.failed:
+            return
+        if self._alert_started is None:
+            window.hide()
+            return
+        elapsed = time.monotonic() - self._alert_started
+        if elapsed >= self._alert_duration:
+            self._alert_started = None
+            window.hide()
+            return
+        if not rect or not state.active or (self._require_focus and not game_is_foreground()):
+            window.hide()           # hidden while paused or unfocused; the real-time clock keeps running
+            return
+        window.show(rect, alert_alpha(elapsed, self._alert_duration))
+
     def _step(self):
         self._poll_toggle()
         with self._lock:
             state = self._latest
-        if not self._enabled:
-            self._hide()
-            return
+            commands, self._alert_cmds = self._alert_cmds, []
         rect = game_rect()
         if rect is None and not self._require_game:
             rect = (0, 0, self._root.winfo_screenwidth(), self._root.winfo_screenheight())
+        self._step_alert(rect, state, commands)
+        if not self._enabled:
+            self._hide()
+            return
         if not rect or not state.active or (self._require_focus and not game_is_foreground()):
             self._hide()
             return
