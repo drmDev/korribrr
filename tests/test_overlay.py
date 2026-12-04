@@ -1,4 +1,5 @@
 """Unit tests for the overlay's pure helpers and state contract (no Tk, no game)."""
+import os
 import unittest
 
 from korribrr import overlay
@@ -18,6 +19,14 @@ class ScaleTests(unittest.TestCase):
     def test_clamped(self):
         self.assertEqual(overlay._scale_for(100), overlay.MIN_SCALE)
         self.assertEqual(overlay._scale_for(5000), overlay.MAX_SCALE)
+
+
+class FontTests(unittest.TestCase):
+    def test_bundled_font_exists(self):
+        self.assertTrue(os.path.isfile(overlay.FONT_PATH))
+
+    def test_font_family(self):
+        self.assertEqual(overlay.FONT, 'Metal Mania')
 
 
 class PaletteTests(unittest.TestCase):

@@ -13,6 +13,7 @@ Run the self-test (shows a sample panel for a few seconds):
 """
 import ctypes
 import ctypes.wintypes as wt
+import os
 import threading
 from dataclasses import dataclass
 
@@ -38,7 +39,9 @@ PANEL_ALPHA = 0.85
 REFERENCE_HEIGHT = 1017.0
 MIN_SCALE, MAX_SCALE = 0.6, 2.0
 TICK_MS = 33
-FONT = 'Georgia'
+FONT = 'Metal Mania'
+FONT_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                         'assets', 'fonts', 'MetalMania-Regular.ttf')
 VK_V = 0x56
 
 GEM_ORDER = ('gem_damage', 'gem_reload', 'gem_armor', 'gem_regen', 'gem_holy')
@@ -88,6 +91,16 @@ def _set_dpi_awareness():
             user32.SetProcessDPIAware()
         except Exception:
             pass
+
+
+def _load_font():
+    """Make the bundled font available to this process (no system install needed)."""
+    if not os.path.isfile(FONT_PATH):
+        return False
+    try:
+        return bool(ctypes.windll.gdi32.AddFontResourceExW(FONT_PATH, 0x10, 0))  # FR_PRIVATE
+    except Exception:
+        return False
 
 
 def game_rect(title='KORRIDOR'):
@@ -158,6 +171,7 @@ class Overlay:
     def _run(self):
         try:
             _set_dpi_awareness()
+            _load_font()
             import tkinter as tk
             tk.NoDefaultRoot()
             self._tk = tk
