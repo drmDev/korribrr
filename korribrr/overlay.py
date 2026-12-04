@@ -42,6 +42,8 @@ TICK_MS = 33
 FONT = 'Metal Mania'
 FONT_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                          'assets', 'fonts', 'MetalMania-Regular.ttf')
+FRAME_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                          'assets', 'pngs', 'ui_frame.png')
 # Font sizes in pixels at the reference height; scaled with the game window.
 FONT_SIZES = dict(title=14, speed=42, label=11, hint=11, body=14, heading=12, gem=14)
 FONT_MIN = dict(title=9, speed=24, label=7, hint=7, body=9, heading=8, gem=9)
@@ -106,6 +108,21 @@ def _load_font():
         return False
 
 
+def _frame_size():
+    """(width, height) of the bundled frame image, or None if Pillow or the file is missing."""
+    try:
+        from PIL import Image
+    except ImportError:
+        return None
+    if not os.path.isfile(FRAME_PATH):
+        return None
+    try:
+        with Image.open(FRAME_PATH) as image:
+            return image.size
+    except Exception:
+        return None
+
+
 def game_rect(title='KORRIDOR'):
     """Client area of the game window in screen pixels: (x, y, w, h) or None."""
     hwnd = user32.FindWindowW(None, title)
@@ -154,6 +171,7 @@ class Overlay:
         self._visible = False
         self._v_down = False
         self._enabled = True
+        self._frame_image = None
         self._error = None
 
     # ------------------------------------------------------------------ public
@@ -204,6 +222,7 @@ class Overlay:
             self._win = None
             self._canvas = None
             self._items = None
+            self._frame_image = None
             self._tk = None
             if root is not None:
                 try:
@@ -285,6 +304,23 @@ class Overlay:
             c.create_oval(cx - rivet, cy - rivet, cx + rivet, cy + rivet,
                           fill=IRON_LIGHT, outline=IRON_HIGHLIGHT, width=1)
 
+    def _draw_image(self, panel_w, panel_h):
+        """Draw the bundled frame image scaled to the panel; False if Pillow or the file is missing."""
+        try:
+            from PIL import Image, ImageTk
+        except ImportError:
+            return False
+        if not os.path.isfile(FRAME_PATH):
+            return False
+        try:
+            with Image.open(FRAME_PATH) as image:
+                image = image.convert('RGBA').resize((panel_w, panel_h), Image.LANCZOS)
+            self._frame_image = ImageTk.PhotoImage(image, master=self._root)
+            self._canvas.create_image(0, 0, anchor='nw', image=self._frame_image)
+            return True
+        except Exception:
+            return False
+
     def _relayout(self, client_w, client_h, state):
         import tkinter.font as tkfont
         c = self._canvas
@@ -313,41 +349,62 @@ class Overlay:
         content_w = max(title_w + gap + auto_w, speed_w + gap + hint_w, body_w + gap + value_w,
                         heading_left_w + gap + heading_right_w,
                         gem_label_w + dot * 2 + gap + gem_value_w)
-        panel_w = _panel_width(content_w, inner, client_w)
-        panel_h = (pad * 2 + line['title'] + line['label'] + line['speed'] + line['body']
-                   + line['heading'] + len(gems) * line['gem'] + gap * 5)
+        text_h = (line['title'] + line['label'] + line['speed'] + line['body']
+                  + line['heading'] + len(gems) * line['gem'] + gap * 5)
+        frame = _frame_size()
+        if frame:
+            frame_w, frame_h = frame
+            panel_w = min(int(client_w * 0.25), max(int(content_w / 0.76), int(client_w * 0.18)))
+            panel_h = int(panel_w * frame_h / frame_w)
+            if panel_h > int(client_h * 0.70):
+                panel_h = int(client_h * 0.70)
+                panel_w = int(panel_h * frame_w / frame_h)
+            inner_x = int(panel_w * 0.12)
+            inner_top = int(panel_h * 0.22)
+            inner_bottom = int(panel_h * 0.12)
+            if inner_top + text_h + inner_bottom > panel_h:
+                panel_h = int(text_h / 0.66)
+                panel_w = int(panel_h * frame_w / frame_h)
+                inner_x = int(panel_w * 0.12)
+                inner_top = int(panel_h * 0.22)
+        else:
+            inner_x = inner
+            panel_w = _panel_width(content_w, inner_x, client_w)
+            panel_h = pad * 2 + text_h
+            inner_top = pad
         x, y = _panel_geometry(client_w, client_h, panel_w, panel_h, self._left, self._top)
         self._win.geometry('%dx%d+%d+%d' % (panel_w, panel_h, x, y))
-        self._draw_frame(panel_w, panel_h, scale, pad)
+        if not self._draw_image(panel_w, panel_h):
+            self._draw_frame(panel_w, panel_h, scale, pad)
 
-        right = panel_w - inner
-        y = pad
+        right = panel_w - inner_x
+        y = inner_top
         items = {}
-        items['title'] = c.create_text(inner, y, text='KORRIBRR', fill=BONE, anchor='nw',
+        items['title'] = c.create_text(inner_x, y, text='KORRIBRR', fill=BONE, anchor='nw',
                                        font=(FONT, -sizes['title'], 'bold'))
         items['auto'] = c.create_text(right, y, text='', fill=EMBER_BRIGHT, anchor='ne',
                                       font=(FONT, -sizes['hint'], 'bold'))
         y += line['title'] + gap
-        c.create_line(inner, y, right, y, fill=EMBER, width=1)
+        c.create_line(inner_x, y, right, y, fill=EMBER, width=1)
         c.create_polygon(panel_w / 2, y - 3, panel_w / 2 + 3, y, panel_w / 2, y + 3, panel_w / 2 - 3, y,
                          fill=GOLD, outline='')
         y += gap
-        items['speed_label'] = c.create_text(inner, y, text='SPEED', fill=BONE_DIM, anchor='nw',
+        items['speed_label'] = c.create_text(inner_x, y, text='SPEED', fill=BONE_DIM, anchor='nw',
                                              font=(FONT, -sizes['label'], 'bold'))
         y += line['label']
-        items['speed_shadow'] = c.create_text(inner + 2, y + 2, text='', fill=SHADOW, anchor='nw',
+        items['speed_shadow'] = c.create_text(inner_x + 2, y + 2, text='', fill=SHADOW, anchor='nw',
                                               font=(FONT, -sizes['speed'], 'bold'))
-        items['speed'] = c.create_text(inner, y, text='', fill=GOLD, anchor='nw',
+        items['speed'] = c.create_text(inner_x, y, text='', fill=GOLD, anchor='nw',
                                        font=(FONT, -sizes['speed'], 'bold'))
         items['hint'] = c.create_text(right, y + line['speed'] - line['hint'], text='+ / -', fill=BONE_DIM,
                                       anchor='ne', font=(FONT, -sizes['hint'], 'bold'))
         y += line['speed'] + gap
-        items['movement_label'] = c.create_text(inner, y, text='Movement', fill=BONE_DIM, anchor='nw',
+        items['movement_label'] = c.create_text(inner_x, y, text='Movement', fill=BONE_DIM, anchor='nw',
                                                 font=(FONT, -sizes['body'], 'bold'))
         items['movement_value'] = c.create_text(right, y, text='', fill=BONE, anchor='ne',
                                                 font=(FONT, -sizes['body'], 'bold'))
         y += line['body'] + gap
-        items['heading_left'] = c.create_text(inner, y, text='GEMS', fill=BONE_DIM, anchor='nw',
+        items['heading_left'] = c.create_text(inner_x, y, text='GEMS', fill=BONE_DIM, anchor='nw',
                                               font=(FONT, -sizes['heading'], 'bold'))
         items['heading_right'] = c.create_text(right, y, text='', fill=GOLD, anchor='ne',
                                                font=(FONT, -sizes['heading'], 'bold'))
@@ -355,9 +412,9 @@ class Overlay:
         items['gems'] = []
         for gem_id, _ in gems:
             color = GEM_COLORS.get(gem_id, BONE)
-            c.create_oval(inner, y + line['gem'] / 2 - dot, inner + dot * 2, y + line['gem'] / 2 + dot,
+            c.create_oval(inner_x, y + line['gem'] / 2 - dot, inner_x + dot * 2, y + line['gem'] / 2 + dot,
                           fill=color, outline='')
-            label = c.create_text(inner + dot * 2 + gap, y, text=GEM_LABELS.get(gem_id, gem_id),
+            label = c.create_text(inner_x + dot * 2 + gap, y, text=GEM_LABELS.get(gem_id, gem_id),
                                   fill=color, anchor='nw', font=(FONT, -sizes['gem'], 'bold'))
             value = c.create_text(right, y, text='', fill=BONE, anchor='ne',
                                   font=(FONT, -sizes['gem'], 'bold'))

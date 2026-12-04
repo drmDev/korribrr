@@ -32,6 +32,18 @@ class FontTests(unittest.TestCase):
         self.assertEqual(set(overlay.FONT_SIZES), set(overlay.FONT_MIN))
 
 
+class FrameTests(unittest.TestCase):
+    def test_frame_exists(self):
+        self.assertTrue(os.path.isfile(overlay.FRAME_PATH))
+
+    def test_frame_size(self):
+        try:
+            from PIL import Image  # noqa: F401
+        except ImportError:
+            self.skipTest('Pillow not installed')
+        self.assertEqual(overlay._frame_size(), (1086, 1448))
+
+
 class PaletteTests(unittest.TestCase):
     def test_every_gem_has_a_color(self):
         self.assertEqual(set(overlay.GEM_COLORS), set(overlay.GEM_ORDER))

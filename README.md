@@ -76,8 +76,8 @@ the script runs and restored on Ctrl+C.
 
 With `[overlay] enabled = true` in `gobrr.ini`, a small click-through panel shows over the
 game during a run: the current speed (with a `+ / -` hint and an `auto-slow` indicator), the
-movement multiplier, and the stage's gem multipliers. It is styled as a blackened-stone
-dungeon plaque with iron framing, an ember glow and bone/gold text, using the bundled Metal
+movement multiplier, and the stage's gem multipliers. It uses the bundled
+`assets/pngs/ui_frame.png` as the panel background (scaled with Pillow) and the bundled Metal
 Mania font (loaded privately at startup, so no install is needed). Press `v` to toggle it.
 `left` and `top` set its position as a fraction of the game window. It hides on pause, when
 the game is minimized or unfocused, and closes with the script. It needs tkinter (included
