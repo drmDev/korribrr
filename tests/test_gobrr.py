@@ -131,38 +131,39 @@ class StageScalingTests(unittest.TestCase):
                                       ('gem_regen', 5.0), ('gem_holy', 2.0)))
 
 
-class HpPeakTests(unittest.TestCase):
-    def test_tracks_max_while_playing(self):
-        self.assertEqual(gobrr._update_hp_peak(0, {'state': 'play', 'hp': 50}), 50)
-        self.assertEqual(gobrr._update_hp_peak(50, {'state': 'play', 'hp': 30}), 50)
-
-    def test_tracks_while_paused(self):
-        self.assertEqual(gobrr._update_hp_peak(50, {'state': 'pause', 'hp': 60}), 60)
-
-    def test_resets_outside_play_and_pause(self):
-        self.assertEqual(gobrr._update_hp_peak(50, {'state': 'boss', 'hp': 30}), 0.0)
-        self.assertEqual(gobrr._update_hp_peak(50, {'state': 'win', 'hp': 30}), 0.0)
-
-
 class SlowConditionTests(unittest.TestCase):
     def test_boss_flag(self):
-        self.assertEqual(gobrr._slow_condition({'boss': True}, 0), (True, 'boss'))
+        self.assertEqual(gobrr._slow_condition({'boss': True}), (True, 'boss'))
 
     def test_boss_state(self):
-        self.assertEqual(gobrr._slow_condition({'state': 'boss'}, 0), (True, 'boss'))
-
-    def test_low_hp(self):
-        self.assertEqual(gobrr._slow_condition({'hp': 30}, 100), (True, 'low HP'))
+        self.assertEqual(gobrr._slow_condition({'state': 'boss'}), (True, 'boss'))
 
     def test_safe(self):
-        self.assertEqual(gobrr._slow_condition({'hp': 50}, 100), (False, 'safe'))
+        self.assertEqual(gobrr._slow_condition({'hp': 50}), (False, 'safe'))
 
     def test_near_boss_segment_is_ignored(self):
-        self.assertEqual(gobrr._slow_condition({'segment': 29}, 0), (False, 'safe'))
+        self.assertEqual(gobrr._slow_condition({'segment': 29}), (False, 'safe'))
 
     def test_disabled(self):
         with mock.patch.object(gobrr, 'AUTO_SLOW', False):
-            self.assertEqual(gobrr._slow_condition({'boss': True}, 0), (False, 'safe'))
+            self.assertEqual(gobrr._slow_condition({'boss': True}), (False, 'safe'))
+
+
+class AutoSlowStepTests(unittest.TestCase):
+    def test_on_saves_previous(self):
+        self.assertEqual(gobrr._auto_slow_step(2.0, True, False, 2.0), (1.25, 2.0, True, 'on'))
+
+    def test_off_restores_previous(self):
+        self.assertEqual(gobrr._auto_slow_step(1.25, False, True, 2.0), (2.0, 2.0, False, 'off'))
+
+    def test_adjust_updates_saved(self):
+        self.assertEqual(gobrr._auto_slow_step(1.5, True, True, 2.0), (1.5, 1.5, True, 'adjust'))
+
+    def test_no_change_while_slowed(self):
+        self.assertEqual(gobrr._auto_slow_step(1.25, True, True, 2.0), (1.25, 2.0, True, None))
+
+    def test_no_change_when_safe(self):
+        self.assertEqual(gobrr._auto_slow_step(2.0, False, False, 2.0), (2.0, 2.0, False, None))
 
 
 class SpeedControlTests(unittest.TestCase):

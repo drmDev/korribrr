@@ -11,8 +11,8 @@ Ctrl+C restores normal speed and the stock gem values.
 Keys are polled on a fast background thread, so +/- respond immediately even while the
 main loop is reading game memory.
 
-Auto-slow: the speed is reset to 1.25x when a boss appears or at low HP; +/- then adjust
-from there and the speed stays where you leave it.
+Auto-slow: the speed is reset to 1.25x when a boss appears; +/- then adjust from there and
+the previous speed is restored when the boss is gone.
 
 The player's base side-to-side movement speed is raised to 1.5x while the script runs.
 
@@ -55,10 +55,9 @@ VK_PLUS = (0xBB, 0x6B)     # OEM = (also Shift+= for +) and numpad +
 VK_MINUS = (0xBD, 0x6D)    # OEM - and numpad -
 ACTIVE_STATES = ('play', 'boss')
 
-# Auto-slow: reset to this speed when a boss appears or HP gets low.
+# Auto-slow: reset to this speed when a boss appears, then restore the previous speed.
 AUTO_SLOW = True
 SLOW_SPEED = 1.25
-LOW_HP_FRACTION = 0.4
 
 # Stock baseSpeed from PlayerSettings; fixed here like the gem stock values so no asset extraction is needed.
 BASE_SPEED_STOCK = 4.0
@@ -106,7 +105,6 @@ def load_config(path=CONFIG):
         max_speed=number('speed', 'max', MAX_SPEED),
         slow_speed=number('speed', 'slow', SLOW_SPEED),
         auto_slow=flag('speed', 'auto_slow', AUTO_SLOW),
-        low_hp_fraction=number('speed', 'low_hp_fraction', LOW_HP_FRACTION),
         player_speed_mult=number('movement', 'multiplier', PLAYER_SPEED_MULT),
         base_speed_stock=number('movement', 'base_stock', BASE_SPEED_STOCK),
         gem_mult={gem_id: number('gems', gem_id[len('gem_'):], GEM_MULT[gem_id]) for gem_id in GEM_MULT},
@@ -208,24 +206,33 @@ def parse_speed(argv):
     return value
 
 
-def _update_hp_peak(hp_peak, state):
-    """Track the highest HP seen while playing or paused; reset outside those states."""
-    hp = state.get('hp') or 0.0
-    if state.get('state') in ('play', 'pause'):
-        return max(hp_peak, hp)
-    return 0.0
-
-
-def _slow_condition(state, hp_peak):
-    """Return (condition, reason) for auto-slow: a boss is present or HP is low."""
+def _slow_condition(state):
+    """Return (condition, reason) for auto-slow: a boss is present."""
     if not AUTO_SLOW:
         return False, 'safe'
     if state.get('boss') or state.get('state') == 'boss':
         return True, 'boss'
-    hp = state.get('hp') or 0.0
-    if hp_peak and hp < LOW_HP_FRACTION * hp_peak:
-        return True, 'low HP'
     return False, 'safe'
+
+
+def _auto_slow_step(speed, condition, prev_condition, saved_speed):
+    """Return (speed, saved_speed, prev_condition, event) for one auto-slow step.
+
+    event is 'on' when a boss appears, 'off' when it is gone, 'adjust' when the
+    player changes speed during auto-slow, else None.
+    """
+    event = None
+    if condition and not prev_condition:
+        saved_speed = speed
+        speed = SLOW_SPEED
+        event = 'on'
+    elif not condition and prev_condition:
+        speed = saved_speed
+        event = 'off'
+    elif condition and abs(speed - SLOW_SPEED) > TOLERANCE:
+        saved_speed = speed
+        event = 'adjust'
+    return speed, saved_speed, condition, event
 
 
 def _stage_number(state):
@@ -329,7 +336,7 @@ def restore_gems(game):
 
 
 def main(argv):
-    global DEFAULT_SPEED, STEP, MIN_SPEED, MAX_SPEED, SLOW_SPEED, AUTO_SLOW, LOW_HP_FRACTION
+    global DEFAULT_SPEED, STEP, MIN_SPEED, MAX_SPEED, SLOW_SPEED, AUTO_SLOW
     global BASE_SPEED_STOCK, PLAYER_SPEED_MULT, PLAYER_SPEED_TARGET, GEM_MULT
     _safe_console()
     config = load_config()
@@ -339,7 +346,6 @@ def main(argv):
     MAX_SPEED = config['max_speed']
     SLOW_SPEED = config['slow_speed']
     AUTO_SLOW = config['auto_slow']
-    LOW_HP_FRACTION = config['low_hp_fraction']
     BASE_SPEED_STOCK = config['base_speed_stock']
     PLAYER_SPEED_MULT = config['player_speed_mult']
     PLAYER_SPEED_TARGET = BASE_SPEED_STOCK * PLAYER_SPEED_MULT
@@ -378,7 +384,7 @@ def main(argv):
     written = {}
     last_stage = None
     last_snapshot = None
-    hp_peak = 0.0
+    saved_speed = speed
     prev_condition = False
     try:
         while True:
@@ -423,15 +429,16 @@ def main(argv):
                 active = bool(state.get('in_level') and state.get('started') and state.get('state') in ACTIVE_STATES)
                 condition = False
                 if active:
-                    hp_peak = _update_hp_peak(hp_peak, state)
-                    condition, reason = _slow_condition(state, hp_peak)
-                    if condition and not prev_condition:
-                        speed = control.set(SLOW_SPEED)
+                    condition, reason = _slow_condition(state)
+                    speed, saved_speed, prev_condition, event = _auto_slow_step(
+                        speed, condition, prev_condition, saved_speed)
+                    if event is not None:
+                        speed = control.set(speed)
+                    if event == 'on':
                         print('auto-slow: speed x%g (%s)' % (speed, reason))
                         log('auto-slow speed x%g (%s)' % (speed, reason))
-                    elif not condition and prev_condition:
+                    elif event == 'off':
                         print('auto-slow off (safe)')
-                    prev_condition = condition
                 auto_slow = bool(condition) and abs(speed - SLOW_SPEED) <= TOLERANCE
                 snapshot = _overlay_state(active, speed, auto_slow, PLAYER_SPEED_MULT, stage_number, multipliers)
                 if snapshot != last_snapshot:
@@ -469,7 +476,7 @@ def main(argv):
                 last_error = None
                 next_find_time = 0.0
                 next_gems_time = 0.0
-                hp_peak = 0.0
+                saved_speed = speed
                 prev_condition = False
                 written.clear()
                 last_stage = None

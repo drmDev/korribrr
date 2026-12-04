@@ -63,9 +63,9 @@ Speed is applied during normal play and boss fights; pause and selection screens
 
 ## Auto-slow
 
-When a boss appears or your HP falls below 40% of the highest HP seen this level, the speed
-is reset to 1.25x. From there `+`/`-` adjust normally, and the speed stays where you leave it
-when the danger passes.
+When a boss appears, the speed is reset to 1.25x. `+`/`-` still adjust normally during the
+fight, and when the boss is gone the speed returns to what you had before the fight (or to
+your last adjustment during it).
 
 ## Movement speed
 
