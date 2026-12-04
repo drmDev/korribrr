@@ -25,7 +25,7 @@ from korribrr.live import Live  # noqa: E402
 from korribrr.timescale import TimeScale  # noqa: E402
 
 DEFAULT_SPEED = 1.25
-STEP = 0.5
+STEP = 0.25
 MIN_SPEED = 0.5
 MAX_SPEED = 10.0
 TOLERANCE = 0.01
