@@ -74,19 +74,24 @@ the script runs and restored on Ctrl+C.
 
 ## Gem multipliers
 
-Applied to the gems the gates hand out, in memory, for every future pickup:
+Gem rewards scale with the stage. Each gem has a starting multiplier (stage 1) and a
+per-stage increment, both in `gobrr.ini`:
 
-| Gem | Stock | Multiplier | Result |
-|---|---|---|---|
-| damage (`gem_damage`) | 1 | 1.5x | 1.5 |
-| rate of fire (`gem_reload`) | 5% | 1.5x | 7.5% |
-| armor (`gem_armor`) | 10 | 3x | 30 |
-| regen (`gem_regen`) | 6 | 4x | 24 |
-| holy cooldown (`gem_holy`) | 3 | 2x | 6 |
+    effective = start + (stage - 1) * increment
+
+For example, `damage = 1.0` with `damage_increment = 0.25` gives 1.00x, 1.25x, 1.50x,
+1.75x, 2.00x on stages 1-5. A zero increment keeps the starting multiplier. The target is
+always multiplier x stock, so values never compound, and a new run starts again at stage 1.
+
+| Gem | Stock |
+|---|---|
+| damage (`gem_damage`) | 1 |
+| rate of fire (`gem_reload`) | 5% |
+| armor (`gem_armor`) | 10 |
+| regen (`gem_regen`) | 6 |
+| holy cooldown (`gem_holy`) | 3 |
 
 Run it before starting a run. Gems you already hold update on your next pickup.
-
-The target is always multiplier x stock, so restarting the script never compounds the values.
 
 ## Troubleshooting
 

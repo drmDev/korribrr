@@ -53,6 +53,7 @@ class LiveReadTests(unittest.TestCase):
                   (0x500, 'MainManager', 'currentBoss'): 0},
             nums={(0x300, 'GameSave', 'started', 'b'): 1,
                   (0x300, 'GameSave', 'hp', 'f'): 42.5,
+                  (0x300, 'GameSave', 'currentStage'): 2,
                   (0x500, 'MainManager', 'gameState'): 0,
                   (0x500, 'MainManager', 'currentSegment'): 12},
             klasses={'MainManager': 0x999},
@@ -62,6 +63,7 @@ class LiveReadTests(unittest.TestCase):
         self.assertTrue(state['started'])
         self.assertEqual(state['state'], 'play')
         self.assertAlmostEqual(state['hp'], 42.5)
+        self.assertEqual(state['stage'], 2)
         self.assertEqual(state['segment'], 12)
         self.assertFalse(state['boss'])
 
@@ -83,6 +85,7 @@ class LiveReadTests(unittest.TestCase):
         state = make_live(game).read()
         self.assertFalse(state['started'])
         self.assertEqual(state['hp'], 0.0)
+        self.assertIsNone(state['stage'])
         self.assertFalse(state['in_level'])
         self.assertIsNone(state['state'])
         self.assertIsNone(state['segment'])

@@ -35,9 +35,9 @@ class Live:
         return instance
 
     def read(self):
-        """Return a dict with in_level, started, state, hp, segment and boss."""
+        """Return a dict with in_level, started, state, hp, stage, segment and boss."""
         self.attach()
-        state = dict(in_level=False, started=False, state=None, hp=0.0, segment=None, boss=False)
+        state = dict(in_level=False, started=False, state=None, hp=0.0, stage=None, segment=None, boss=False)
         save_file = self.game.read_u64(self.game.static('Data', 'saveFile'))
         if save_file:
             self.game.learn(save_file)
@@ -46,6 +46,7 @@ class Live:
                 self.game.learn(game_save)
                 state['started'] = bool(self.game.num(game_save, 'GameSave', 'started', 'b'))
                 state['hp'] = self.game.num(game_save, 'GameSave', 'hp', 'f') or 0.0
+                state['stage'] = self.game.num(game_save, 'GameSave', 'currentStage')
         main_manager = self.singleton('MainManager')
         state['in_level'] = bool(main_manager)
         if main_manager:

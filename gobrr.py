@@ -16,6 +16,8 @@ from there and the speed stays where you leave it.
 
 The player's base side-to-side movement speed is raised to 1.5x while the script runs.
 
+Gem rewards scale with the stage: start + (stage - 1) * increment, from gobrr.ini.
+
 Speed changes are printed and appended to logs/gobrr.txt.
 
 Derived from linygany1/korridor-helper (see README.md and NOTICE).
@@ -72,6 +74,8 @@ STOCK = {
 GEM_MULT = {'gem_damage': 1.5, 'gem_reload': 1.5, 'gem_armor': 3.0, 'gem_regen': 4.0, 'gem_holy': 2.0}
 GEM_LABEL = {'gem_damage': 'damage', 'gem_reload': 'fire rate', 'gem_armor': 'armor',
              'gem_regen': 'regen', 'gem_holy': 'holy cooldown'}
+GEM_LOG_LABEL = {'gem_damage': 'Damage', 'gem_reload': 'Reload', 'gem_armor': 'Armor',
+                 'gem_regen': 'Regen', 'gem_holy': 'Holy'}
 LOG = os.path.join(HERE, 'logs', 'gobrr.txt')
 
 
@@ -103,6 +107,7 @@ def load_config(path=CONFIG):
         player_speed_mult=number('movement', 'multiplier', PLAYER_SPEED_MULT),
         base_speed_stock=number('movement', 'base_stock', BASE_SPEED_STOCK),
         gem_mult={gem_id: number('gems', gem_id[len('gem_'):], GEM_MULT[gem_id]) for gem_id in GEM_MULT},
+        gem_increment={gem_id: number('gems', gem_id[len('gem_'):] + '_increment', 0.0) for gem_id in GEM_MULT},
     )
 
 
@@ -217,6 +222,27 @@ def _slow_condition(state, hp_peak):
     return False, 'safe'
 
 
+def _stage_number(state):
+    """1-based stage number from the game's zero-based currentStage."""
+    return max(1, (state.get('stage') or 0) + 1)
+
+
+def _effective_multiplier(base, increment, stage_number):
+    """Linear, additive multiplier for a stage; computed from the base, never compounded."""
+    return max(0.0, base + (stage_number - 1) * increment)
+
+
+def _effective_multipliers(config, stage_number):
+    """{gem_id: multiplier} for the given 1-based stage."""
+    return {gem_id: _effective_multiplier(config['gem_mult'][gem_id], config['gem_increment'][gem_id], stage_number)
+            for gem_id in config['gem_mult']}
+
+
+def _format_stage_log(stage_number, multipliers):
+    return 'Stage %d | %s' % (stage_number, ' | '.join(
+        '%s: %.2fx' % (GEM_LOG_LABEL[gem_id], multipliers[gem_id]) for gem_id in multipliers))
+
+
 def configs(game):
     """{gem_id: ItemConfig ptr} from R.itemConfigByID (Dictionary<string, ItemConfig>)."""
     dictionary = game.read_u64(game.static('R', 'itemConfigByID')) if game.klass('R') else 0
@@ -263,16 +289,17 @@ def _iter_bonuses(game):
             yield gem_id, stock, bonus_ptr, bonus_type, amount, amount_offset
 
 
-def apply_gems(game, shown):
-    """Write mult x stock into each gem's bonus amount when it differs. Idempotent."""
+def apply_gems(game, multipliers, written, shown):
+    """Write multiplier x stock into each gem's bonus amount when it differs. Idempotent."""
     for gem_id, stock, bonus_ptr, bonus_type, amount, amount_offset in _iter_bonuses(game):
         if amount is None or amount_offset is None:
             continue
-        target = GEM_MULT[gem_id] * stock
+        target = multipliers[gem_id] * stock
         if abs(amount - target) <= TOLERANCE:
+            written[bonus_ptr] = target
             continue
-        if abs(amount - stock) > TOLERANCE:
-            # neither stock nor target: a game update changed it; do not guess
+        if abs(amount - stock) > TOLERANCE and abs(amount - written.get(bonus_ptr, stock)) > TOLERANCE:
+            # neither stock nor a value we wrote: a game update changed it; do not guess
             key = ('odd', gem_id)
             if key not in shown:
                 print('%s bonus is %.3g (neither stock %g nor target %g): skipped'
@@ -280,10 +307,7 @@ def apply_gems(game, shown):
                 shown[key] = True
             continue
         game.pm.write_float(bonus_ptr + amount_offset, target)
-        key = (gem_id, bonus_type)
-        if shown.get(key) != target:
-            print('%s: %.3g -> %.3g' % (gem_id, amount, target))
-            shown[key] = target
+        written[bonus_ptr] = target
 
 
 def restore_gems(game):
@@ -316,7 +340,8 @@ def main(argv):
         return 2
 
     print('KORRIDOR gobrr: speed x%g (+/- to adjust, Ctrl+C quits)' % speed)
-    print('gems: ' + ', '.join('%s x%g' % (GEM_LABEL[gem_id], GEM_MULT[gem_id]) for gem_id in GEM_MULT))
+    print('gems: ' + ', '.join('%s x%g (+%g/stage)' % (GEM_LABEL[gem_id], GEM_MULT[gem_id], config['gem_increment'][gem_id])
+                               for gem_id in GEM_MULT))
     print('waiting for KORRIDOR...')
     log('start speed x%g' % speed)
 
@@ -335,6 +360,8 @@ def main(argv):
     next_cache_time = 0.0
     cache_error = None
     shown = {}
+    written = {}
+    last_stage = None
     hp_peak = 0.0
     prev_condition = False
     try:
@@ -360,6 +387,16 @@ def main(argv):
                 if not connected:
                     print('connected to KORRIDOR')
                     connected = True
+                stage_number = _stage_number(state)
+                multipliers = _effective_multipliers(config, stage_number)
+                if state.get('started'):
+                    if stage_number != last_stage:
+                        line = _format_stage_log(stage_number, multipliers)
+                        print(line)
+                        log(line)
+                        last_stage = stage_number
+                else:
+                    last_stage = None
                 if code_index is None:
                     from korribrr import il2cpp
                     _, _, code_index = il2cpp.build_index(extra=('UnityEngine.CoreModule.dll',))
@@ -398,7 +435,7 @@ def main(argv):
                     if current is not None and abs(current - PLAYER_SPEED_TARGET) > TOLERANCE:
                         player_speed.set(PLAYER_SPEED_TARGET)
                 if time.time() >= next_gems_time:
-                    apply_gems(live.game, shown)
+                    apply_gems(live.game, multipliers, written, shown)
                     next_gems_time = time.time() + GATE_POLL
             except Exception as error:          # game closed / not started yet
                 if connected:
@@ -412,6 +449,8 @@ def main(argv):
                 next_gems_time = 0.0
                 hp_peak = 0.0
                 prev_condition = False
+                written.clear()
+                last_stage = None
             time.sleep(POLL)
     except KeyboardInterrupt:
         print('stopping...')

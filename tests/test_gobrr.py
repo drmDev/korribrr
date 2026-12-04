@@ -51,18 +51,22 @@ class ConfigTests(unittest.TestCase):
         config = gobrr.load_config(os.path.join(tempfile.gettempdir(), 'no-such-gobrr.ini'))
         self.assertEqual(config['default_speed'], gobrr.DEFAULT_SPEED)
         self.assertEqual(config['gem_mult'], gobrr.GEM_MULT)
+        self.assertEqual(config['gem_increment'], {gem_id: 0.0 for gem_id in gobrr.GEM_MULT})
 
     def test_overrides(self):
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, 'gobrr.ini')
             with open(path, 'w', encoding='utf-8') as file:
-                file.write('[speed]\ndefault = 2\nstep = 0.5\n\n[movement]\nmultiplier = 2\n\n[gems]\ndamage = 3\n')
+                file.write('[speed]\ndefault = 2\nstep = 0.5\n\n[movement]\nmultiplier = 2\n\n'
+                           '[gems]\ndamage = 3\ndamage_increment = 0.5\n')
             config = gobrr.load_config(path)
         self.assertEqual(config['default_speed'], 2.0)
         self.assertEqual(config['step'], 0.5)
         self.assertEqual(config['player_speed_mult'], 2.0)
         self.assertEqual(config['gem_mult']['gem_damage'], 3.0)
+        self.assertEqual(config['gem_increment']['gem_damage'], 0.5)
         self.assertEqual(config['gem_mult']['gem_armor'], gobrr.GEM_MULT['gem_armor'])
+        self.assertEqual(config['gem_increment']['gem_armor'], 0.0)
 
     def test_invalid_value_uses_default(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -71,6 +75,35 @@ class ConfigTests(unittest.TestCase):
                 file.write('[speed]\ndefault = fast\n')
             config = gobrr.load_config(path)
         self.assertEqual(config['default_speed'], gobrr.DEFAULT_SPEED)
+
+
+class StageScalingTests(unittest.TestCase):
+    def test_spec_example(self):
+        self.assertEqual([gobrr._effective_multiplier(1.0, 0.25, n) for n in range(1, 6)],
+                         [1.0, 1.25, 1.5, 1.75, 2.0])
+
+    def test_zero_increment_holds(self):
+        self.assertEqual(gobrr._effective_multiplier(2.0, 0.0, 5), 2.0)
+
+    def test_independent_gems(self):
+        config = dict(gem_mult={'gem_damage': 1.0, 'gem_armor': 1.0},
+                      gem_increment={'gem_damage': 0.25, 'gem_armor': 2.0})
+        self.assertEqual(gobrr._effective_multipliers(config, 3),
+                         {'gem_damage': 1.5, 'gem_armor': 5.0})
+
+    def test_floor_at_zero(self):
+        self.assertEqual(gobrr._effective_multiplier(0.5, -1.0, 5), 0.0)
+
+    def test_stage_number_is_one_based(self):
+        self.assertEqual(gobrr._stage_number({'stage': 0}), 1)
+        self.assertEqual(gobrr._stage_number({'stage': 2}), 3)
+        self.assertEqual(gobrr._stage_number({}), 1)
+        self.assertEqual(gobrr._stage_number({'stage': None}), 1)
+
+    def test_stage_log_format(self):
+        multipliers = {'gem_damage': 1.5, 'gem_reload': 1.5, 'gem_armor': 5.0, 'gem_regen': 5.0, 'gem_holy': 2.0}
+        self.assertEqual(gobrr._format_stage_log(3, multipliers),
+                         'Stage 3 | Damage: 1.50x | Reload: 1.50x | Armor: 5.00x | Regen: 5.00x | Holy: 2.00x')
 
 
 class HpPeakTests(unittest.TestCase):
@@ -135,27 +168,32 @@ class GemTests(unittest.TestCase):
     def setUp(self):
         self.game = FakeGame()
 
-    def test_apply_writes_target(self):
+    def _apply(self, amount, multipliers, written=None, shown=None):
+        written = {} if written is None else written
+        shown = {} if shown is None else shown
         with mock.patch('gobrr.configs', return_value={'gem_damage': 0x1000}), \
-                mock.patch('gobrr.bonuses', return_value=[(0x2000, 0, 1.0, 0x10)]), \
+                mock.patch('gobrr.bonuses', return_value=[(0x2000, 0, amount, 0x10)]), \
                 mock.patch('builtins.print'):
-            gobrr.apply_gems(self.game, {})
+            gobrr.apply_gems(self.game, multipliers, written, shown)
+        return written, shown
+
+    def test_apply_writes_target(self):
+        self._apply(1.0, {'gem_damage': 1.5})
         self.assertEqual(self.game.pm.writes, [(0x2010, 1.5)])
 
     def test_apply_skips_when_already_target(self):
-        with mock.patch('gobrr.configs', return_value={'gem_damage': 0x1000}), \
-                mock.patch('gobrr.bonuses', return_value=[(0x2000, 0, 1.5, 0x10)]):
-            gobrr.apply_gems(self.game, {})
+        self._apply(1.5, {'gem_damage': 1.5})
         self.assertEqual(self.game.pm.writes, [])
 
     def test_apply_skips_unknown_value(self):
-        shown = {}
-        with mock.patch('gobrr.configs', return_value={'gem_damage': 0x1000}), \
-                mock.patch('gobrr.bonuses', return_value=[(0x2000, 0, 2.0, 0x10)]), \
-                mock.patch('builtins.print'):
-            gobrr.apply_gems(self.game, shown)
+        written, shown = self._apply(2.0, {'gem_damage': 1.5})
         self.assertEqual(self.game.pm.writes, [])
         self.assertIn(('odd', 'gem_damage'), shown)
+
+    def test_apply_overwrites_previous_stage(self):
+        written = {0x2000: 1.5}
+        self._apply(1.5, {'gem_damage': 2.0}, written)
+        self.assertEqual(self.game.pm.writes, [(0x2010, 2.0)])
 
     def test_restore_writes_stock(self):
         with mock.patch('gobrr.configs', return_value={'gem_damage': 0x1000}), \
