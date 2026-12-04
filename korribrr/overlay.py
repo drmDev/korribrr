@@ -227,11 +227,12 @@ class Overlay:
         hint_w = fonts['hint'].measure('+ / -')
         body_w = fonts['body'].measure('Movement')
         value_w = fonts['body'].measure('10.00x')
-        heading_w = fonts['heading'].measure('GEMS · STAGE 99')
+        heading_left_w = fonts['heading'].measure('GEMS')
+        heading_right_w = fonts['heading'].measure('STAGE 99')
         gem_label_w = max(fonts['gem'].measure(GEM_LABELS.get(gem_id, gem_id)) for gem_id, _ in gems)
         gem_value_w = fonts['gem'].measure('10.00x')
         content_w = max(title_w + gap + auto_w, speed_w + gap + hint_w, body_w + gap + value_w,
-                        heading_w, gem_label_w + gap + gem_value_w)
+                        heading_left_w + gap + heading_right_w, gem_label_w + gap + gem_value_w)
         panel_w = min(content_w + pad * 2, int(client_w * 0.25))
         panel_h = (pad * 2 + line['title'] + line['speed'] + line['body'] + line['heading']
                    + len(gems) * line['gem'] + gap * 4)
@@ -261,8 +262,10 @@ class Overlay:
         items['movement_value'] = c.create_text(right, y, text='', fill=TEXT, anchor='ne',
                                                 font=('Segoe UI', -sizes['body'], 'bold'))
         y += line['body'] + gap
-        items['heading'] = c.create_text(pad, y, text='', fill=DIM, anchor='nw',
-                                         font=('Segoe UI', -sizes['heading'], 'bold'))
+        items['heading_left'] = c.create_text(pad, y, text='GEMS', fill=DIM, anchor='nw',
+                                              font=('Segoe UI', -sizes['heading'], 'bold'))
+        items['heading_right'] = c.create_text(right, y, text='', fill=DIM, anchor='ne',
+                                               font=('Segoe UI', -sizes['heading'], 'bold'))
         y += line['heading'] + gap
         items['gems'] = []
         for gem_id, _ in gems:
@@ -280,7 +283,7 @@ class Overlay:
         c.itemconfigure(self._items['speed'], text=format_multiplier(state.speed))
         c.itemconfigure(self._items['auto'], text='auto-slow' if state.auto_slow else '')
         c.itemconfigure(self._items['movement_value'], text=format_multiplier(state.movement))
-        c.itemconfigure(self._items['heading'], text='GEMS · STAGE %d' % state.stage)
+        c.itemconfigure(self._items['heading_right'], text='STAGE %d' % state.stage)
         values = dict(state.gems)
         for gem_id, label_id, value_id in self._items['gems']:
             c.itemconfigure(value_id, text=format_multiplier(values.get(gem_id, 1.0)))
