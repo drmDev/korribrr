@@ -21,14 +21,19 @@ class ScaleTests(unittest.TestCase):
 
 
 class GeometryTests(unittest.TestCase):
-    def test_ten_percent_and_centered(self):
+    def test_default_position(self):
         x, y = overlay._panel_geometry(1920, 1080, 300, 200)
-        self.assertEqual(x, 192)
-        self.assertEqual(y, 440)
+        self.assertEqual(x, 288)
+        self.assertEqual(y, 432)
 
     def test_narrow_window(self):
         x, y = overlay._panel_geometry(800, 600, 300, 200)
-        self.assertEqual(x, 80)
+        self.assertEqual(x, 120)
+        self.assertEqual(y, 240)
+
+    def test_custom_position(self):
+        x, y = overlay._panel_geometry(1000, 1000, 100, 100, 0.1, 0.2)
+        self.assertEqual(x, 100)
         self.assertEqual(y, 200)
 
 

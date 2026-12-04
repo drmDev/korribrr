@@ -57,9 +57,9 @@ def _scale_for(height):
     return max(MIN_SCALE, min(MAX_SCALE, height / REFERENCE_HEIGHT))
 
 
-def _panel_geometry(client_w, client_h, panel_w, panel_h):
-    """Top-left of the panel: 10% from the left, vertically centered."""
-    return int(client_w * 0.10), int((client_h - panel_h) / 2)
+def _panel_geometry(client_w, client_h, panel_w, panel_h, left=0.15, top=0.40):
+    """Top-left of the panel as fractions of the client area."""
+    return int(client_w * left), int(client_h * top)
 
 
 def _set_dpi_awareness():
@@ -102,7 +102,9 @@ class NullOverlay:
 
 
 class Overlay:
-    def __init__(self, require_game=True, require_focus=True):
+    def __init__(self, left=0.15, top=0.40, require_game=True, require_focus=True):
+        self._left = left
+        self._top = top
         self._require_game = require_game
         self._require_focus = require_focus
         self._lock = threading.Lock()
@@ -233,7 +235,7 @@ class Overlay:
         panel_w = min(content_w + pad * 2, int(client_w * 0.25))
         panel_h = (pad * 2 + line['title'] + line['speed'] + line['body'] + line['heading']
                    + len(gems) * line['gem'] + gap * 4)
-        x, y = _panel_geometry(client_w, client_h, panel_w, panel_h)
+        x, y = _panel_geometry(client_w, client_h, panel_w, panel_h, self._left, self._top)
         self._win.geometry('%dx%d+%d+%d' % (panel_w, panel_h, x, y))
 
         radius = max(4, int(8 * scale))
@@ -285,12 +287,12 @@ class Overlay:
 
     def _show(self):
         if not self._visible:
-            user32.ShowWindow(self._hwnd, SW_SHOWNOACTIVATE)
+            self._win.deiconify()
             self._visible = True
 
     def _hide(self):
         if self._visible:
-            user32.ShowWindow(self._hwnd, SW_HIDE)
+            self._win.withdraw()
             self._visible = False
 
 

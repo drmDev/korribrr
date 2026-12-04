@@ -112,6 +112,8 @@ def load_config(path=CONFIG):
         gem_mult={gem_id: number('gems', gem_id[len('gem_'):], GEM_MULT[gem_id]) for gem_id in GEM_MULT},
         gem_increment={gem_id: number('gems', gem_id[len('gem_'):] + '_increment', 0.0) for gem_id in GEM_MULT},
         overlay_enabled=flag('overlay', 'enabled', False),
+        overlay_left=number('overlay', 'left', 0.15),
+        overlay_top=number('overlay', 'top', 0.40),
     )
 
 
@@ -355,7 +357,8 @@ def main(argv):
     print('waiting for KORRIDOR...')
     log('start speed x%g' % speed)
 
-    overlay = Overlay() if config['overlay_enabled'] else NullOverlay()
+    overlay = (Overlay(left=config['overlay_left'], top=config['overlay_top'])
+               if config['overlay_enabled'] else NullOverlay())
     overlay.start()
     control = SpeedControl(speed)
     control.start()

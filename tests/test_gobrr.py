@@ -79,6 +79,8 @@ class ConfigTests(unittest.TestCase):
     def test_overlay_defaults_off(self):
         config = gobrr.load_config(os.path.join(tempfile.gettempdir(), 'no-such-gobrr.ini'))
         self.assertFalse(config['overlay_enabled'])
+        self.assertEqual(config['overlay_left'], 0.15)
+        self.assertEqual(config['overlay_top'], 0.40)
 
     def test_overlay_enabled(self):
         with tempfile.TemporaryDirectory() as folder:
