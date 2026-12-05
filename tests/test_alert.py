@@ -1,5 +1,6 @@
 """Unit tests for the low health alert: detector, settings validation, fade envelope and sound."""
 import os
+import tempfile
 import unittest
 from unittest import mock
 
@@ -175,28 +176,66 @@ class AlphaTests(unittest.TestCase):
 
 
 class SoundTests(unittest.TestCase):
+    def setUp(self):
+        alert._playback = None
+
+    def tearDown(self):
+        alert._playback = None
+
     def test_sound_file_exists(self):
         self.assertTrue(os.path.isfile(alert.SOUND_PATH))
+        self.assertTrue(alert.SOUND_PATH.lower().endswith('.ogg'))
 
-    def test_plays_once_asynchronously_without_looping(self):
-        import winsound
-        with mock.patch('winsound.PlaySound') as play:
+    def test_ogg_plays_through_miniaudio(self):
+        device = mock.Mock()
+        with mock.patch('miniaudio.PlaybackDevice', return_value=device) as device_cls, \
+                mock.patch('miniaudio.stream_file', return_value=iter([b'pcm'])) as stream:
             self.assertTrue(alert.play_sound())
+        device_cls.assert_called_once_with()
+        stream.assert_called_once_with(alert.SOUND_PATH)
+        device.start.assert_called_once()
+        self.assertIs(alert._playback, device)
+
+    def test_wav_plays_through_winsound(self):
+        import winsound
+        with tempfile.NamedTemporaryFile(suffix='.wav') as file, \
+                mock.patch('winsound.PlaySound') as play:
+            self.assertTrue(alert.play_sound(file.name))
         play.assert_called_once()
         path, flags = play.call_args[0]
-        self.assertEqual(path, alert.SOUND_PATH)
+        self.assertEqual(path, file.name)
         self.assertTrue(flags & winsound.SND_ASYNC)
         self.assertTrue(flags & winsound.SND_FILENAME)
         self.assertFalse(flags & winsound.SND_LOOP)
 
+    def test_new_sound_stops_the_previous_playback(self):
+        first, second = mock.Mock(), mock.Mock()
+        with mock.patch('miniaudio.PlaybackDevice', side_effect=[first, second]), \
+                mock.patch('miniaudio.stream_file', return_value=iter([b'pcm'])):
+            alert.play_sound()
+            alert.play_sound()
+        first.close.assert_called_once()
+        self.assertIs(alert._playback, second)
+
     def test_missing_file_is_skipped_quietly(self):
-        with mock.patch('winsound.PlaySound') as play:
-            self.assertFalse(alert.play_sound(os.path.join(os.path.dirname(__file__), 'no-such.wav')))
+        with mock.patch('miniaudio.PlaybackDevice') as device_cls, \
+                mock.patch('winsound.PlaySound') as play:
+            self.assertFalse(alert.play_sound(os.path.join(os.path.dirname(__file__), 'no-such.ogg')))
+        device_cls.assert_not_called()
         play.assert_not_called()
 
     def test_playback_errors_do_not_propagate(self):
-        with mock.patch('winsound.PlaySound', side_effect=RuntimeError('no audio device')):
+        with mock.patch('miniaudio.PlaybackDevice', side_effect=RuntimeError('no audio device')):
             self.assertFalse(alert.play_sound())
+
+    def test_failed_start_closes_the_device(self):
+        device = mock.Mock()
+        device.start.side_effect = RuntimeError('bad stream')
+        with mock.patch('miniaudio.PlaybackDevice', return_value=device), \
+                mock.patch('miniaudio.stream_file', return_value=iter([b'pcm'])):
+            self.assertFalse(alert.play_sound())
+        device.close.assert_called_once()
+        self.assertIsNone(alert._playback)
 
 
 if __name__ == '__main__':

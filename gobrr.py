@@ -16,8 +16,8 @@ the previous speed is restored when the boss is gone. The overlay shows AUTO-SLO
 the target speed while it is active.
 
 Low health alert: when health drops below the [low_health_alert] threshold (against the highest
-HP seen this run) a MOVE! / LOW HEALTH warning shows and a heartbeat plays once. It rearms only
-after health recovers, independent of auto-slow.
+HP seen this run) a MOVE! / LOW HEALTH warning shows and a warning sound plays once. It rearms
+only after health recovers, independent of auto-slow.
 
 The player's base side-to-side movement speed is raised to 1.5x while the script runs.
 

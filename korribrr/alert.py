@@ -4,13 +4,14 @@ Detection is pure and separate from rendering: LowHealthAlert looks at the same 
 rest of gobrr uses and says when to fire. It is independent of auto-slow. Max health is not
 available from the save, so health is measured against the highest HP observed this run.
 
-Rendering lives in alert_window.py and the sound is played with the stdlib (non-blocking).
+Rendering lives in alert_window.py. The sound plays asynchronously: WAV through the stdlib,
+OGG/MP3/FLAC through miniaudio (winsound cannot decode them).
 """
 import math
 import os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SOUND_PATH = os.path.join(ROOT, 'assets', 'wavs', 'heartbeat.wav')
+SOUND_PATH = os.path.join(ROOT, 'assets', 'wavs', 'run_away_little_girl.ogg')
 
 DEFAULTS = dict(enabled=True, threshold=0.5, recovery_threshold=0.6, duration=2.0, sound=True)
 
@@ -103,13 +104,53 @@ def alert_alpha(elapsed, duration):
     return max(0.0, min(1.0, alpha))
 
 
+# winsound only understands WAV; everything else is decoded by miniaudio.
+_COMPRESSED = ('.ogg', '.mp3', '.flac')
+
+# miniaudio stops as soon as its device is collected, so the active one is kept alive here.
+_playback = None
+
+
+def _stop_playback():
+    global _playback
+    device, _playback = _playback, None
+    if device is not None:
+        try:
+            device.close()
+        except Exception:
+            pass
+
+
+def _play_wav(path):
+    import winsound
+    winsound.PlaySound(path, winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+
+
+def _play_compressed(path):
+    global _playback
+    import miniaudio
+    _stop_playback()
+    device = miniaudio.PlaybackDevice()
+    try:
+        device.start(miniaudio.stream_file(path))
+    except Exception:
+        try:
+            device.close()
+        except Exception:
+            pass
+        raise
+    _playback = device
+
+
 def play_sound(path=SOUND_PATH):
     """Play the warning sound once without blocking. Returns False if it could not start."""
     if not os.path.isfile(path):
         return False
     try:
-        import winsound
-        winsound.PlaySound(path, winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+        if path.lower().endswith(_COMPRESSED):
+            _play_compressed(path)
+        else:
+            _play_wav(path)
         return True
     except Exception:
         return False

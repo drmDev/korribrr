@@ -71,7 +71,7 @@ your last adjustment during it).
 
 When your health drops below 50% of the highest HP seen this run, a large `MOVE!` /
 `LOW HEALTH` warning appears at the top-center of the game window (outlined text over a soft
-red glow, a quick two-beat pulse, then a fade over about 2 seconds) and a heartbeat sound
+red glow, a quick two-beat pulse, then a fade over about 2 seconds) and a warning sound
 plays once. The alert then stays quiet until your health recovers to 60%, so hovering around
 50% does not repeat it. It only triggers during play and boss fights, is cleared when you die
 or the run ends, resets on a new run, and works regardless of auto-slow. The duration is real
@@ -161,7 +161,7 @@ python -m unittest discover -s tests -v
 * `gobrr.ini`: editable settings (speed, movement, gem multipliers).
 * `gobrr.py`: the script.
 * `korribrr/`: support package (`gamepath`, `il2cpp`, `timescale`, `memory`, `live`, `player`, `cache`, `overlay`, `alert`, `alert_window`).
-* `assets/`: bundled font, panel frame, gem icons, glow and the heartbeat warning sound.
+* `assets/`: bundled font, panel frame, gem icons, glow and the warning sound.
 * `tools/`: `make_overlay_assets.py` regenerates the icons and glow.
 * `tests/`: `unittest` suite and `run_tests.bat`.
 * `cache/`: generated, ignored by git.
