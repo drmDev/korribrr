@@ -230,7 +230,10 @@ class SpeedControlTests(unittest.TestCase):
 
 class ExitKeyTests(unittest.TestCase):
     def test_exit_key_is_x(self):
-        self.assertEqual(gobrr.VK_EXIT, 0x58)
+        self.assertEqual(gobrr.VK_EXIT, (0x58,))
+
+    def test_exit_key_is_iterable_for_the_poller(self):
+        self.assertIsInstance(gobrr.VK_EXIT, tuple)
 
     def test_exit_requested_reads_the_exit_key(self):
         with mock.patch('gobrr._any_down', return_value=True) as down:

@@ -60,7 +60,7 @@ FIND_RETRY = 1.0
 CACHE_RETRY = 5.0
 VK_PLUS = (0xBB, 0x6B)     # OEM = (also Shift+= for +) and numpad +
 VK_MINUS = (0xBD, 0x6D)    # OEM - and numpad -
-VK_EXIT = 0x58             # X: quit and restore, like Ctrl+C
+VK_EXIT = (0x58,)          # X: quit and restore, like Ctrl+C
 ACTIVE_STATES = ('play', 'boss')
 
 # Auto-slow: reset to this speed when a boss appears, then restore the previous speed.
