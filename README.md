@@ -1,6 +1,7 @@
 # korribrr
 
-Speed control and gate gem multipliers for KORRIDOR (Unity, IL2CPP), in one script: `gobrr.py`.
+Game speed control, auto-slow on bosses, player movement speed and a low health warning for
+KORRIDOR (Unity, IL2CPP), in one script: `gobrr.py`.
 
 > **Fork notice.** This project is a fork of
 > [linygany1/korridor-helper](https://github.com/linygany1/korridor-helper) by **linygany1**
@@ -46,7 +47,8 @@ files (a few seconds) and rebuilds it when `GameAssembly.dll` changes size (game
 ## Settings
 
 `gobrr.ini` holds the twiddled values: game speed (`[speed]`), player movement speed
-(`[movement]`) and gem multipliers (`[gems]`). Edit it and restart the script.
+(`[movement]`), the low health alert (`[low_health_alert]`) and the overlay (`[overlay]`).
+Edit it and restart the script.
 
 ## Keys
 
@@ -54,8 +56,8 @@ files (a few seconds) and rebuilds it when `GameAssembly.dll` changes size (game
 |---|---|
 | `+` / `=` (also Shift+`=`) | speed up by 0.25x |
 | `-` | speed down by 0.25x |
-| `x` | quit; restores 1x speed and the stock gem values |
-| Ctrl+C | quit; restores 1x speed and the stock gem values |
+| `x` | quit; restores 1x speed and the stock movement speed |
+| Ctrl+C | quit; restores 1x speed and the stock movement speed |
 
 Speed changes are printed and appended to `logs\gobrr.txt`. Keys are polled on a fast
 background thread, so `+`/`-` respond immediately even while the script is reading memory.
@@ -97,7 +99,7 @@ plays even if the overlay is disabled, but the visual warning needs `[overlay] e
 ## Movement speed
 
 The player's base side-to-side speed (`PlayerSettings.baseSpeed`) is raised to 1.5x while
-the script runs and restored on Ctrl+C.
+the script runs and restored on Ctrl+C / `x`.
 
 ## Overlay
 
@@ -105,41 +107,16 @@ With `[overlay] enabled = true` in `gobrr.ini`, a small click-through panel show
 game during a run. The title, speed label, speed value and `+ / -` hint are centered; the
 speed value is the largest element and its color tracks the effective speed (blue below 1.0x,
 ivory at 1.0x, muted gold below 1.5x, amber below 2.5x, hot orange below 4.0x, infernal red at
-4.0x+). Gem values are right-aligned, the stage uses Roman numerals, and a divider separates
-the speed section from Gems. Gem rows use tinted icons (crossed swords, lightning,
-shield, heart, sun) and gem values are muted ivory at 1.0x, bright gold above, and cool blue
-below. When a boss triggers auto-slow, the speed turns cool blue, the hint becomes
+4.0x+). When a boss triggers auto-slow, the speed turns cool blue, the hint becomes
 `AUTO-SLOW: BOSS`, and a `Target: 2.50x` line shows the speed that will resume. Brief glows
-mark speed up (orange), speed down (blue), stage advance (gold) and auto-slow start (blue).
+mark speed up (orange), speed down (blue) and auto-slow start (blue).
 
-The panel uses the bundled `assets/pngs/ui_frame.png` background, `assets/pngs/icons/*.png`
-gem icons and `assets/pngs/glow.png` radial glow (all scaled with Pillow), plus the bundled
-Metal Mania font (loaded privately at startup, so no install is needed). Press `v` to toggle
-it. `left` and `top` set its position as a fraction of the game window. It hides on pause,
-when the game is minimized or unfocused, and closes with the script. It needs tkinter
-(included with the standard Python installer) and works in windowed or borderless mode, not
-exclusive fullscreen.
-
-## Gem multipliers
-
-Gem rewards scale with the stage. Each gem has a starting multiplier (stage 1) and a
-per-stage increment, both in `gobrr.ini`:
-
-    effective = start + (stage - 1) * increment
-
-For example, `damage = 1.0` with `damage_increment = 0.25` gives 1.00x, 1.25x, 1.50x,
-1.75x, 2.00x on stages 1-5. A zero increment keeps the starting multiplier. The target is
-always multiplier x stock, so values never compound, and a new run starts again at stage 1.
-
-| Gem | Stock |
-|---|---|
-| damage (`gem_damage`) | 1 |
-| rate of fire (`gem_rate_of_fire`) | 5% |
-| armor (`gem_armor`) | 10 |
-| regen (`gem_regen`) | 6 |
-| holy cooldown (`gem_holy`) | 3 |
-
-Run it before starting a run. Gems you already hold update on your next pickup.
+The panel uses the bundled `assets/pngs/ui_frame.png` background and `assets/pngs/glow.png`
+radial glow (scaled with Pillow), plus the bundled Metal Mania font (loaded privately at
+startup, so no install is needed). Press `v` to toggle it. `left` and `top` set its position as
+a fraction of the game window. It hides on pause, when the game is minimized or unfocused, and
+closes with the script. It needs tkinter (included with the standard Python installer) and
+works in windowed or borderless mode, not exclusive fullscreen.
 
 ## Troubleshooting
 
@@ -159,11 +136,12 @@ python -m unittest discover -s tests -v
 ## Files
 
 * `gobrr.bat`: double-click launcher (finds Python 3, installs requirements, runs the script).
-* `gobrr.ini`: editable settings (speed, movement, gem multipliers).
+* `gobrr.ini`: editable settings (speed, movement, low health alert, overlay).
 * `gobrr.py`: the script.
 * `korribrr/`: support package (`gamepath`, `il2cpp`, `timescale`, `memory`, `live`, `player`, `cache`, `overlay`, `alert`, `alert_window`).
-* `assets/`: bundled font, panel frame, gem icons, glow and the warning sound.
-* `tools/`: `make_overlay_assets.py` regenerates the icons and glow.
+* `assets/`: bundled font, panel frame, glow and the warning sound.
+* `docs/memory_stats.md`: how the player's stats are read from game memory (reference for the removed stat panel).
+* `tools/`: `make_overlay_assets.py` regenerates the overlay assets.
 * `tests/`: `unittest` suite and `run_tests.bat`.
 * `cache/`: generated, ignored by git.
 * `logs/`: generated, ignored by git.

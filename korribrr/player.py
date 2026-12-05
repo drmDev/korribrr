@@ -37,6 +37,23 @@ def _parse_layout(instructions):
     return class_slot, static_offset, base_offset
 
 
+def settings_pointer(game, code_index, disassembler):
+    """PlayerSettings instance pointer and baseSpeed offset from Player.Speed's prologue.
+
+    Returns (settings_ptr, base_offset); either is None when the layout is not recognised or
+    PlayerSettings is not loaded yet.
+    """
+    method_va = code_index['Player']['Speed'][0] + game.delta
+    data = game.read_bytes(method_va, 0x120)
+    instructions = list(disassembler.disasm(data, method_va)) if data else []
+    class_slot, static_offset, base_offset = _parse_layout(instructions)
+    if not class_slot or static_offset is None:
+        return None, None
+    klass = game.read_u64(class_slot)
+    statics = game.read_u64(klass + KLASS_STATICS)
+    return game.read_u64(statics + static_offset) or None, base_offset
+
+
 class PlayerSpeed:
     def __init__(self, game, code_index=None):
         """game: memory reader with .read_bytes(), .read_u64(), .pm, .delta. code_index: optional il2cpp build_index result."""
@@ -63,14 +80,10 @@ class PlayerSpeed:
                 from . import il2cpp
                 _, _, index = il2cpp.build_index(extra=())
                 self.code_index = index
-            method_va = index['Player']['Speed'][0] + self.game.delta
-            class_slot, static_offset, base_offset = _parse_layout(self._disassemble(method_va, 0x120))
-            if not class_slot or static_offset is None or base_offset is None:
+            settings, base_offset = settings_pointer(self.game, index, self.disassembler)
+            if base_offset is None:
                 self.error = 'Player.Speed layout not recognised'
                 return None
-            klass = self.game.read_u64(class_slot)
-            statics = self.game.read_u64(klass + KLASS_STATICS)
-            settings = self.game.read_u64(statics + static_offset)
             if not settings:
                 self.error = 'PlayerSettings not loaded yet'
                 return None

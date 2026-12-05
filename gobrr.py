@@ -1,4 +1,5 @@
-"""KORRIDOR gobrr: speed control + gate gem multipliers. Writes game memory. Dev/fun tool.
+"""KORRIDOR gobrr: game speed control, auto-slow on bosses, player movement speed and a low
+health warning. Writes game memory. Dev/fun tool.
 
 Usage:
     python gobrr.py          # default speed
@@ -6,7 +7,7 @@ Usage:
 
 + / =  (also Shift+= and numpad +)  increase speed
 -      (and numpad -)              decrease speed
-Ctrl+C restores normal speed and the stock gem values.
+x or Ctrl+C restores normal speed and the stock movement speed.
 
 Keys are polled on a fast background thread, so +/- respond immediately even while the
 main loop is reading game memory.
@@ -21,9 +22,7 @@ only after health recovers, independent of auto-slow.
 
 The player's base side-to-side movement speed is raised to 1.5x while the script runs.
 
-With [overlay] enabled in gobrr.ini, a small click-through panel shows the live values.
-
-Gem rewards scale with the stage: start + (stage - 1) * increment, from gobrr.ini.
+With [overlay] enabled in gobrr.ini, a small click-through panel shows the live speed.
 
 Speed changes are printed and appended to logs/gobrr.txt.
 
@@ -55,7 +54,6 @@ MAX_SPEED = 10.0
 TOLERANCE = 0.01
 POLL = 0.05
 KEY_POLL = 0.01
-GATE_POLL = 1.0
 FIND_RETRY = 1.0
 CACHE_RETRY = 5.0
 VK_PLUS = (0xBB, 0x6B)     # OEM = (also Shift+= for +) and numpad +
@@ -67,25 +65,11 @@ ACTIVE_STATES = ('play', 'boss')
 AUTO_SLOW = True
 SLOW_SPEED = 1.25
 
-# Stock baseSpeed from PlayerSettings; fixed here like the gem stock values so no asset extraction is needed.
+# Stock baseSpeed from PlayerSettings; fixed here so no asset extraction is needed.
 BASE_SPEED_STOCK = 4.0
 PLAYER_SPEED_MULT = 1.5
 PLAYER_SPEED_TARGET = BASE_SPEED_STOCK * PLAYER_SPEED_MULT
 
-# Stock values from KORRIDOR's own gem ItemConfigs (BonusType name -> stock amount).
-# Fixed here instead of read from a catalog, so the port needs no game data extraction.
-STOCK = {
-    'gem_damage': ('baseDamage', 1.0),
-    'gem_rate_of_fire': ('fireRate', 5.0),
-    'gem_armor': ('armor', 10.0),
-    'gem_regen': ('regen', 6.0),
-    'gem_holy': ('holyCooldown', 3.0),
-}
-GEM_MULT = {'gem_damage': 1.5, 'gem_rate_of_fire': 1.5, 'gem_armor': 3.0, 'gem_regen': 4.0, 'gem_holy': 2.0}
-GEM_LABEL = {'gem_damage': 'damage', 'gem_rate_of_fire': 'rate of fire', 'gem_armor': 'armor',
-             'gem_regen': 'regen', 'gem_holy': 'holy cooldown'}
-GEM_LOG_LABEL = {'gem_damage': 'Damage', 'gem_rate_of_fire': 'Rate of Fire', 'gem_armor': 'Armor',
-                 'gem_regen': 'Regen', 'gem_holy': 'Holy'}
 LOG = os.path.join(HERE, 'logs', 'gobrr.txt')
 
 
@@ -119,8 +103,6 @@ def load_config(path=CONFIG):
         auto_slow=flag('speed', 'auto_slow', AUTO_SLOW),
         player_speed_mult=number('movement', 'multiplier', PLAYER_SPEED_MULT),
         base_speed_stock=number('movement', 'base_stock', BASE_SPEED_STOCK),
-        gem_mult={gem_id: number('gems', gem_id[len('gem_'):], GEM_MULT[gem_id]) for gem_id in GEM_MULT},
-        gem_increment={gem_id: number('gems', gem_id[len('gem_'):] + '_increment', 0.0) for gem_id in GEM_MULT},
         overlay_enabled=flag('overlay', 'enabled', False),
         overlay_left=number('overlay', 'left', 0.15),
         overlay_top=number('overlay', 'top', 0.40),
@@ -257,111 +239,15 @@ def _auto_slow_step(speed, condition, prev_condition, saved_speed):
     return speed, saved_speed, condition, event
 
 
-def _stage_number(state):
-    """1-based stage number from the game's zero-based currentStage."""
-    return max(1, (state.get('stage') or 0) + 1)
-
-
-def _effective_multiplier(base, increment, stage_number):
-    """Linear, additive multiplier for a stage; computed from the base, never compounded."""
-    return max(0.0, base + (stage_number - 1) * increment)
-
-
-def _effective_multipliers(config, stage_number):
-    """{gem_id: multiplier} for the given 1-based stage."""
-    return {gem_id: _effective_multiplier(config['gem_mult'][gem_id], config['gem_increment'][gem_id], stage_number)
-            for gem_id in config['gem_mult']}
-
-
-def _format_stage_log(stage_number, multipliers):
-    return 'Stage %d | %s' % (stage_number, ' | '.join(
-        '%s: %.2fx' % (GEM_LOG_LABEL[gem_id], multipliers[gem_id]) for gem_id in multipliers))
-
-
-def _overlay_state(active, speed, auto_slow, auto_slow_reason, auto_slow_target, stage_number, multipliers):
+def _overlay_state(active, speed, auto_slow, auto_slow_reason, auto_slow_target):
     """Snapshot for the overlay, built from values the loop already has."""
     return OverlayState(active=active, speed=speed, auto_slow=auto_slow,
-                        auto_slow_reason=auto_slow_reason, auto_slow_target=auto_slow_target,
-                        stage=stage_number,
-                        gems=tuple((gem_id, multipliers[gem_id]) for gem_id in multipliers))
-
-
-def configs(game):
-    """{gem_id: ItemConfig ptr} from R.itemConfigByID (Dictionary<string, ItemConfig>)."""
-    dictionary = game.read_u64(game.static('R', 'itemConfigByID')) if game.klass('R') else 0
-    if not dictionary:
-        return {}
-    count = game.read_i32(dictionary + 0x20)
-    entries = game.read_u64(dictionary + 0x18)
-    data, length = game.read_array(entries)
-    result = {}
-    for index in range(min(count, length)):
-        entry = data + index * 0x18
-        key_ptr = game.read_u64(entry + 0x08)
-        value_ptr = game.read_u64(entry + 0x10)
-        if not key_ptr or not value_ptr:
-            continue
-        gem_id = game.read_string(key_ptr)
-        if gem_id in STOCK:
-            result[gem_id] = value_ptr
-    return result
-
-
-def bonuses(game, config_ptr):
-    """[(bonus_ptr, type_name, amount_float, amount_offset)] for an ItemConfig's bonus list."""
-    game.learn(config_ptr)
-    bonus_array = game.ptr(config_ptr, 'ItemConfig', 'bonuses')
-    data, length = game.read_array(bonus_array)
-    result = []
-    for index in range(length):
-        bonus_ptr = game.read_u64(data + 8 * index)
-        if not bonus_ptr:
-            continue
-        bonus_class = game.learn(bonus_ptr)
-        result.append((bonus_ptr, game.num(bonus_ptr, bonus_class, 'type'),
-                       game.num(bonus_ptr, bonus_class, 'amount', 'f'),
-                       game.off(bonus_class, 'amount')))
-    return result
-
-
-def _iter_bonuses(game):
-    """Yield (gem_id, stock, bonus_ptr, bonus_type, amount, amount_offset) for every gem bonus."""
-    for gem_id, config_ptr in configs(game).items():
-        stock = STOCK[gem_id][1]
-        for bonus_ptr, bonus_type, amount, amount_offset in bonuses(game, config_ptr):
-            yield gem_id, stock, bonus_ptr, bonus_type, amount, amount_offset
-
-
-def apply_gems(game, multipliers, written, shown):
-    """Write multiplier x stock into each gem's bonus amount when it differs. Idempotent."""
-    for gem_id, stock, bonus_ptr, bonus_type, amount, amount_offset in _iter_bonuses(game):
-        if amount is None or amount_offset is None:
-            continue
-        target = multipliers[gem_id] * stock
-        if abs(amount - target) <= TOLERANCE:
-            written[bonus_ptr] = target
-            continue
-        if abs(amount - stock) > TOLERANCE and abs(amount - written.get(bonus_ptr, stock)) > TOLERANCE:
-            # neither stock nor a value we wrote: a game update changed it; do not guess
-            key = ('odd', gem_id)
-            if key not in shown:
-                print('%s bonus is %.3g (neither stock %g nor target %g): skipped'
-                      % (gem_id, amount, stock, target))
-                shown[key] = True
-            continue
-        game.pm.write_float(bonus_ptr + amount_offset, target)
-        written[bonus_ptr] = target
-
-
-def restore_gems(game):
-    for gem_id, stock, bonus_ptr, bonus_type, amount, amount_offset in _iter_bonuses(game):
-        if amount_offset is not None:
-            game.pm.write_float(bonus_ptr + amount_offset, stock)
+                        auto_slow_reason=auto_slow_reason, auto_slow_target=auto_slow_target)
 
 
 def main(argv):
     global DEFAULT_SPEED, STEP, MIN_SPEED, MAX_SPEED, SLOW_SPEED, AUTO_SLOW
-    global BASE_SPEED_STOCK, PLAYER_SPEED_MULT, PLAYER_SPEED_TARGET, GEM_MULT
+    global BASE_SPEED_STOCK, PLAYER_SPEED_MULT, PLAYER_SPEED_TARGET
     _safe_console()
     config = load_config()
     DEFAULT_SPEED = config['default_speed']
@@ -373,7 +259,6 @@ def main(argv):
     BASE_SPEED_STOCK = config['base_speed_stock']
     PLAYER_SPEED_MULT = config['player_speed_mult']
     PLAYER_SPEED_TARGET = BASE_SPEED_STOCK * PLAYER_SPEED_MULT
-    GEM_MULT = config['gem_mult']
     try:
         speed = parse_speed(argv)
     except ValueError as error:
@@ -382,8 +267,7 @@ def main(argv):
         return 2
 
     print('KORRIDOR gobrr: speed x%g (+/- to adjust, Ctrl+C quits)' % speed)
-    print('gems: ' + ', '.join('%s x%g (+%g/stage)' % (GEM_LABEL[gem_id], GEM_MULT[gem_id], config['gem_increment'][gem_id])
-                               for gem_id in GEM_MULT))
+    print('movement speed: x%g' % PLAYER_SPEED_MULT)
     if config['alert_warning']:
         print(config['alert_warning'])
     if config['alert_enabled']:
@@ -409,12 +293,8 @@ def main(argv):
     connected = False
     last_error = None
     next_find_time = 0.0
-    next_gems_time = 0.0
     next_cache_time = 0.0
     cache_error = None
-    shown = {}
-    written = {}
-    last_stage = None
     last_snapshot = None
     saved_speed = speed
     prev_condition = False
@@ -444,16 +324,6 @@ def main(argv):
                 if not connected:
                     print('connected to KORRIDOR')
                     connected = True
-                stage_number = _stage_number(state)
-                multipliers = _effective_multipliers(config, stage_number)
-                if state.get('started'):
-                    if stage_number != last_stage:
-                        line = _format_stage_log(stage_number, multipliers)
-                        print(line)
-                        log(line)
-                        last_stage = stage_number
-                else:
-                    last_stage = None
                 if code_index is None:
                     from korribrr import il2cpp
                     _, _, code_index = il2cpp.build_index(extra=('UnityEngine.CoreModule.dll',))
@@ -490,8 +360,7 @@ def main(argv):
                     elif event == 'off':
                         print('auto-slow off (safe)')
                 auto_slow = bool(condition) and abs(speed - SLOW_SPEED) <= TOLERANCE
-                snapshot = _overlay_state(active, speed, auto_slow, reason if auto_slow else '',
-                                          saved_speed, stage_number, multipliers)
+                snapshot = _overlay_state(active, speed, auto_slow, reason if auto_slow else '', saved_speed)
                 if snapshot != last_snapshot:
                     overlay.publish(snapshot)
                     last_snapshot = snapshot
@@ -514,9 +383,6 @@ def main(argv):
                     current = player_speed.get()
                     if current is not None and abs(current - PLAYER_SPEED_TARGET) > TOLERANCE:
                         player_speed.set(PLAYER_SPEED_TARGET)
-                if time.time() >= next_gems_time:
-                    apply_gems(live.game, multipliers, written, shown)
-                    next_gems_time = time.time() + GATE_POLL
             except Exception as error:          # game closed / not started yet
                 if connected:
                     print('lost connection: %s' % error)
@@ -526,11 +392,8 @@ def main(argv):
                 player_speed = None
                 last_error = None
                 next_find_time = 0.0
-                next_gems_time = 0.0
                 saved_speed = speed
                 prev_condition = False
-                written.clear()
-                last_stage = None
                 overlay.publish(INACTIVE)
                 last_snapshot = INACTIVE
                 low_health.reset()
@@ -544,7 +407,6 @@ def main(argv):
             if live is None:
                 live = Live(C.ensure())
             live.read()
-            restore_gems(live.game)
             if time_scale is None:
                 time_scale = TimeScale(live.game)
             if time_scale.address is None:
@@ -557,7 +419,7 @@ def main(argv):
                 player_speed.find()
             if player_speed.address:
                 player_speed.set(BASE_SPEED_STOCK)
-            print('restored 1x, stock gem values and base speed')
+            print('restored 1x and base speed')
         except Exception:
             print('game not reachable, nothing to restore')
     finally:

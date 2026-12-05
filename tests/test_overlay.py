@@ -21,16 +21,6 @@ class ScaleTests(unittest.TestCase):
         self.assertEqual(overlay._scale_for(5000), overlay.MAX_SCALE)
 
 
-class RomanTests(unittest.TestCase):
-    def test_values(self):
-        self.assertEqual([overlay._roman(n) for n in (1, 2, 3, 4, 5, 9, 10, 14, 40, 50, 99, 400, 1999)],
-                         ['I', 'II', 'III', 'IV', 'V', 'IX', 'X', 'XIV', 'XL', 'L', 'XCIX', 'CD', 'MCMXCIX'])
-
-    def test_floor_at_one(self):
-        self.assertEqual(overlay._roman(0), 'I')
-        self.assertEqual(overlay._roman(-5), 'I')
-
-
 class SpeedColorTests(unittest.TestCase):
     def test_thresholds(self):
         self.assertEqual(overlay._speed_color(0.5), overlay.SPEED_COLORS['below_one'])
@@ -42,18 +32,7 @@ class SpeedColorTests(unittest.TestCase):
         self.assertEqual(overlay._speed_color(5.0), overlay.SPEED_COLORS['four_plus'])
 
 
-class GemValueColorTests(unittest.TestCase):
-    def test_thresholds(self):
-        self.assertEqual(overlay._gem_value_color(1.0), overlay.GEM_VALUE_COLORS['vanilla'])
-        self.assertEqual(overlay._gem_value_color(1.5), overlay.GEM_VALUE_COLORS['increased'])
-        self.assertEqual(overlay._gem_value_color(0.5), overlay.GEM_VALUE_COLORS['decreased'])
-
-
 class AssetTests(unittest.TestCase):
-    def test_icon_assets_exist(self):
-        for path in overlay.ICON_PATHS.values():
-            self.assertTrue(os.path.isfile(path), path)
-
     def test_glow_asset_exists(self):
         self.assertTrue(os.path.isfile(overlay.GLOW_PATH))
 
@@ -90,15 +69,6 @@ class FrameTests(unittest.TestCase):
         self.assertEqual(overlay._frame_size(), (1086, 1448))
 
 
-class PaletteTests(unittest.TestCase):
-    def test_every_gem_has_a_color(self):
-        self.assertEqual(set(overlay.GEM_COLORS), set(overlay.GEM_ORDER))
-
-    def test_width_capped(self):
-        self.assertEqual(overlay._panel_width(1000, 20, 1920), 480)
-        self.assertEqual(overlay._panel_width(100, 20, 1920), 140)
-
-
 class GeometryTests(unittest.TestCase):
     def test_default_position(self):
         x, y = overlay._panel_geometry(1920, 1080, 300, 200)
@@ -115,11 +85,15 @@ class GeometryTests(unittest.TestCase):
         self.assertEqual(x, 100)
         self.assertEqual(y, 200)
 
+    def test_width_capped(self):
+        self.assertEqual(overlay._panel_width(1000, 20, 1920), 480)
+        self.assertEqual(overlay._panel_width(100, 20, 1920), 140)
+
 
 class StateTests(unittest.TestCase):
     def test_equality(self):
-        a = overlay.OverlayState(active=True, speed=1.25, stage=3, gems=(('gem_damage', 1.5),))
-        b = overlay.OverlayState(active=True, speed=1.25, stage=3, gems=(('gem_damage', 1.5),))
+        a = overlay.OverlayState(active=True, speed=1.25)
+        b = overlay.OverlayState(active=True, speed=1.25)
         self.assertEqual(a, b)
 
     def test_change_detected(self):
@@ -132,12 +106,21 @@ class StateTests(unittest.TestCase):
         with self.assertRaises(Exception):
             state.speed = 2.0
 
+    def test_auto_slow_fields(self):
+        state = overlay.OverlayState(active=True, auto_slow=True, auto_slow_reason='boss',
+                                     auto_slow_target=2.5)
+        self.assertTrue(state.auto_slow)
+        self.assertEqual(state.auto_slow_reason, 'boss')
+        self.assertEqual(state.auto_slow_target, 2.5)
+
 
 class NullOverlayTests(unittest.TestCase):
     def test_noop(self):
         null = overlay.NullOverlay()
         null.start()
         null.publish(overlay.OverlayState(active=True))
+        null.alert(2.0)
+        null.clear_alert()
         null.stop()
 
 
