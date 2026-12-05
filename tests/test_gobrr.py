@@ -228,6 +228,20 @@ class SpeedControlTests(unittest.TestCase):
         self.assertFalse(control._thread.is_alive())
 
 
+class ExitKeyTests(unittest.TestCase):
+    def test_exit_key_is_x(self):
+        self.assertEqual(gobrr.VK_EXIT, 0x58)
+
+    def test_exit_requested_reads_the_exit_key(self):
+        with mock.patch('gobrr._any_down', return_value=True) as down:
+            self.assertTrue(gobrr._exit_requested())
+        down.assert_called_once_with(gobrr.VK_EXIT)
+
+    def test_exit_not_requested_when_key_is_up(self):
+        with mock.patch('gobrr._any_down', return_value=False):
+            self.assertFalse(gobrr._exit_requested())
+
+
 class GemTests(unittest.TestCase):
     def setUp(self):
         self.game = FakeGame()

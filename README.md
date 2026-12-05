@@ -54,6 +54,7 @@ files (a few seconds) and rebuilds it when `GameAssembly.dll` changes size (game
 |---|---|
 | `+` / `=` (also Shift+`=`) | speed up by 0.25x |
 | `-` | speed down by 0.25x |
+| `x` | quit; restores 1x speed and the stock gem values |
 | Ctrl+C | quit; restores 1x speed and the stock gem values |
 
 Speed changes are printed and appended to `logs\gobrr.txt`. Keys are polled on a fast
